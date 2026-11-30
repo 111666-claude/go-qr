@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // decodeAll decodes every code and returns the results in order.
@@ -94,6 +95,73 @@ func TestEncodeStructuredSplitsBetweenCharacters(t *testing.T) {
 			t.Fatalf("symbol %d text %q is not whole characters", i, r.Text)
 		}
 	}
+}
+
+// TestEncodeStructuredFillsEachSymbol covers a message of cheap ASCII and
+// expensive four-byte emoji. Splitting the characters evenly used three
+// version-2-L symbols; fitting each symbol to its capacity takes two.
+func TestEncodeStructuredFillsEachSymbol(t *testing.T) {
+	text := strings.Repeat("a", 20) + strings.Repeat("😀", 7)
+	codes, err := EncodeStructured(text, WithECC(ECCLow), WithVersionRange(2, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLen(t, codes, 2)
+	for i, c := range codes {
+		if c.Version() != 2 {
+			t.Errorf("symbol %d is version %d, want 2", i, c.Version())
+		}
+	}
+
+	results := decodeAll(t, codes)
+	var parity byte
+	for i := 0; i < len(text); i++ {
+		parity ^= text[i]
+	}
+	for i, r := range results {
+		assertEqual(t, StructuredAppend{Index: i, Total: 2, Parity: parity}, *r.StructuredAppend)
+		if !utf8.ValidString(r.Text) {
+			t.Errorf("symbol %d text %q is not whole characters", i, r.Text)
+		}
+	}
+	joined, err := JoinStructuredAppend(results...)
+	assertNoError(t, err)
+	assertEqual(t, text, joined)
+
+	// The first symbol takes as many characters as its capacity holds.
+	if results[0].Text != strings.Repeat("a", 20)+"😀😀" {
+		t.Errorf("first symbol text = %q", results[0].Text)
+	}
+}
+
+// TestEncodeStructuredMixedModes checks that the parts of a message that
+// switches modes are encoded with optimal segments, not one mode for all.
+func TestEncodeStructuredMixedModes(t *testing.T) {
+	text := strings.Repeat("1234567890", 8) + strings.Repeat("漢字", 30)
+	codes, err := EncodeStructured(text, WithECC(ECCLow), WithVersionRange(1, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := decodeAll(t, codes)
+	for i, r := range results {
+		if len(r.Segments) < 2 {
+			t.Fatalf("symbol %d has segments %v, want the header and data", i, r.Segments)
+		}
+	}
+	joined, err := JoinStructuredAppend(results...)
+	assertNoError(t, err)
+	assertEqual(t, text, joined)
+}
+
+// TestEncodeStructuredEmpty checks that empty text yields one headerless code,
+// as Encode does, rather than an error or an empty sequence.
+func TestEncodeStructuredEmpty(t *testing.T) {
+	codes, err := EncodeStructured("")
+	assertNoError(t, err)
+	assertLen(t, codes, 1)
+	res := decodeAll(t, codes)[0]
+	assertNil(t, res.StructuredAppend)
+	assertEqual(t, "", res.Text)
 }
 
 func TestJoinStructuredAppendErrors(t *testing.T) {

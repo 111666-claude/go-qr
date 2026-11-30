@@ -138,7 +138,8 @@ const maxStructuredAppend = 16
 // reader can reassemble the message (see JoinStructuredAppend). Restrict the
 // size of each symbol with WithVersionRange. A text that fits in one symbol
 // yields a single code without a header. The text is split between
-// characters, so every symbol holds valid UTF-8.
+// characters, so every symbol holds valid UTF-8, and each symbol but the last
+// holds as many characters as its capacity allows rather than an equal share.
 func EncodeStructured(text string, opts ...EncodeOption) ([]*Code, error) {
 	c, err := newEncodeConfig(opts)
 	if err != nil {
@@ -168,21 +169,64 @@ func EncodeStructured(text string, opts ...EncodeOption) ([]*Code, error) {
 		ErrDataTooLong, maxStructuredAppend, c.minVer, c.maxVer)
 }
 
-// encodeParts encodes runes as n symbols holding nearly equal numbers of
-// characters.
+// encodeParts encodes runes as exactly n symbols. Every symbol but the last
+// holds the longest run of whole characters that fits its own capacity;
+// dividing the characters evenly would leave room in symbols of cheap
+// characters, such as ASCII, that the expensive ones, such as emoji, then need
+// an extra symbol for. The last symbol holds the rest.
 func encodeParts(runes []rune, n int, parity byte, c encodeConfig) ([]*Code, error) {
 	codes := make([]*Code, n)
-	for i := range codes {
-		part := string(runes[i*len(runes)/n : (i+1)*len(runes)/n])
-		segs, err := textSegments(part, c, []Segment{structuredAppendSegment(i, n, parity)})
+	start := 0
+	for i := 0; i < n; i++ {
+		end := len(runes)
+		if i < n-1 {
+			var err error
+			if end, err = partEnd(runes, i, n, start, parity, c); err != nil {
+				return nil, err
+			}
+		}
+		segs, err := textSegments(string(runes[start:end]), c, []Segment{structuredAppendSegment(i, n, parity)})
 		if err != nil {
 			return nil, err
 		}
 		if codes[i], err = encodeSegments(segs, c); err != nil {
 			return nil, err
 		}
+		start = end
 	}
 	return codes, nil
+}
+
+// partEnd returns the end of the longest run of characters from start that
+// fits symbol i of n, leaving at least one character for each later symbol.
+// Fitting is monotone in the length of the run: a longer run needs at least as
+// many bits in any segmentation, so a binary search over the ends finds it.
+func partEnd(runes []rune, i, n, start int, parity byte, c encodeConfig) (int, error) {
+	minEnd := start + 1
+	maxEnd := len(runes) - (n - i - 1)
+	fits := func(end int) bool {
+		segs, err := textSegments(string(runes[start:end]), c, []Segment{structuredAppendSegment(i, n, parity)})
+		if err != nil {
+			return false
+		}
+		_, _, err = fitVersion(segs, c.ecc, c.minVer, c.maxVer)
+		return err == nil
+	}
+	if !fits(minEnd) {
+		// Not even one character fits: more symbols cannot help.
+		return 0, fmt.Errorf("%w: text does not fit in symbols of versions %d..%d",
+			ErrDataTooLong, c.minVer, c.maxVer)
+	}
+	lo, hi := minEnd, maxEnd
+	for lo < hi {
+		mid := lo + (hi-lo+1)/2
+		if fits(mid) {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return lo, nil
 }
 
 // EncodeBytes encodes binary data in a single byte-mode segment.

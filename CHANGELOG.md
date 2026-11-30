@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `EncodeStructured` split the text into an equal number of characters per
+  symbol. Symbols of cheap characters, such as ASCII, then had room left
+  that symbols of expensive ones, such as four-byte emoji, needed, and a
+  message that two symbols can carry went out as three. Each symbol now
+  takes as many characters as its own capacity holds, so the sequence has
+  the fewest symbols the content allows.
+
 ### Performance
 
 - The levels of the image pyramid that `Decode` and `DecodeAll` search

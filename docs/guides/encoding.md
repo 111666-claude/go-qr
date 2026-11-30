@@ -121,7 +121,10 @@ text, err := qr.JoinStructuredAppend(results...)
 ```
 
 Text that fits in one symbol yields a single code without a header. The split
-happens between characters, so every symbol holds valid UTF-8.
+happens between characters, so every symbol holds valid UTF-8, and each symbol
+but the last takes as many characters as its own capacity holds, not an equal
+share: text that mixes cheap ASCII with expensive characters such as emoji
+then needs no symbol more than its content requires.
 
 ## Inspecting a code
 
