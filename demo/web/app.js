@@ -41,6 +41,7 @@ function request() {
     ecc: $("ecc").value,
     simple: $("simple").checked,
     utf8eci: $("utf8eci").checked,
+    latin1eci: $("latin1eci").checked,
     moduleShape: $("moduleShape").value,
     finderShape: $("finderShape").value,
     fg: $("fg").value,
@@ -111,6 +112,7 @@ function goCode(req) {
   const enc = [`qr.WithECC(qr.ECC${{ L: "Low", M: "Medium", Q: "Quartile", H: "High" }[req.ecc]})`];
   if (req.simple) enc.push("qr.WithSimpleSegmentation()");
   if (req.utf8eci) enc.push("qr.WithUTF8ECI()");
+  if (req.latin1eci) enc.push("qr.WithLatin1ECI()");
   const opts = [];
   if (req.quietZone !== 4) opts.push(`qr.WithQuietZone(${req.quietZone})`);
   const shape = { square: "Square", dot: "Dot", rounded: "Rounded", circle: "Circle" };

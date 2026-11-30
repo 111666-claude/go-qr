@@ -27,7 +27,8 @@ func referenceOptimalSegments(text string, c encodeConfig, extraBits int) ([]Seg
 	}
 	if !utf8.ValidString(text) {
 		// Invalid UTF-8 can only be carried byte for byte.
-		return simpleSegments(text, c.gs1), nil
+		segs, _ := simpleSegments(text, c)
+		return segs, nil
 	}
 	runes := []rune(text)
 	if len(runes) > maxOptimalChars {
@@ -37,7 +38,7 @@ func referenceOptimalSegments(text string, c encodeConfig, extraBits int) ([]Seg
 	var segs []Segment
 	for ver := c.minVer; ; ver++ {
 		if ver == c.minVer || ver == 10 || ver == 27 {
-			segs = splitSegments(text, runes, referenceCharModes(runes, ver, c.gs1), c.gs1)
+			segs = splitSegments(text, runes, referenceCharModes(runes, ver, c.gs1), c)
 		}
 		capacityBits := symbol.NumDataCodewords(ver, symbol.Level(c.ecc)) * 8
 		usedBits := totalBits(segs, ver)
@@ -171,7 +172,7 @@ func TestCharModesMatchesReference(t *testing.T) {
 		runes := []rune(segmentText(rng, 300))
 		gs1 := rng.Intn(3) == 0
 		for _, ver := range []int{1, 10, 27} {
-			got, want := charModes(runes, ver, gs1), referenceCharModes(runes, ver, gs1)
+			got, want := charModes(runes, ver, gs1, false), referenceCharModes(runes, ver, gs1)
 			for k := range want {
 				if got[k] != want[k] {
 					t.Fatalf("%q gs1=%v v%d: mode of character %d is %v, want %v", string(runes), gs1, ver, k, got[k], want[k])
@@ -205,7 +206,7 @@ func TestOptimalSegmentsMatchesReference(t *testing.T) {
 		if !sameSegments(got, want) {
 			t.Fatalf("%d chars, v%d-%d: segments differ", len([]rune(text)), minV, maxV)
 		}
-		if minV < 10 && maxV >= 10 && minSegmentBits(minCharBits([]rune(text), c.gs1), minV)+extra > symbol.NumDataCodewords(9, symbol.Level(c.ecc))*8 {
+		if minV < 10 && maxV >= 10 && minSegmentBits(minCharBits([]rune(text), c.gs1, false), minV)+extra > symbol.NumDataCodewords(9, symbol.Level(c.ecc))*8 {
 			skipped++
 		}
 	}
@@ -223,9 +224,9 @@ func TestMinSegmentBitsIsALowerBound(t *testing.T) {
 		}
 		runes := []rune(text)
 		gs1 := rng.Intn(3) == 0
-		bound := minCharBits(runes, gs1)
+		bound := minCharBits(runes, gs1, false)
 		for _, ver := range []int{1, 10, 27} {
-			segs := splitSegments(text, runes, referenceCharModes(runes, ver, gs1), gs1)
+			segs := splitSegments(text, runes, referenceCharModes(runes, ver, gs1), encodeConfig{gs1: gs1})
 			if bits := totalBits(segs, ver); bits != -1 && minSegmentBits(bound, ver) > bits {
 				t.Fatalf("%q gs1=%v v%d: bound %d exceeds %d bits", text, gs1, ver, minSegmentBits(bound, ver), bits)
 			}
@@ -235,7 +236,7 @@ func TestMinSegmentBitsIsALowerBound(t *testing.T) {
 	// byte mode; the bound takes the cheaper.
 	for r := rune(0); r < 0x10000; r++ {
 		if _, ok := charset.KanjiValue(r); ok {
-			if got, want := minCharBits([]rune{r}, false), min(utf8.RuneLen(r)*8*6, 78); got != want && !(r < utf8.RuneSelf && isAlphanumericByte(byte(r))) {
+			if got, want := minCharBits([]rune{r}, false, false), min(utf8.RuneLen(r)*8*6, 78); got != want && !(r < utf8.RuneSelf && isAlphanumericByte(byte(r))) {
 				t.Fatalf("%U: bound %d, want %d", r, got, want)
 			}
 		}

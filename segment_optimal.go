@@ -12,26 +12,43 @@ import (
 // more than 7089 characters (numeric mode, version 40-L).
 const maxOptimalChars = 7089
 
+// byteCost returns the cost, in sixths of a bit, of rune r in a byte segment
+// under c: its ISO-8859-1 length with WithLatin1ECI, which only accepts
+// characters up to U+00FF, and its UTF-8 length otherwise.
+func byteCost(r rune, latin1ECI bool) int {
+	if latin1ECI {
+		return 8 * 6
+	}
+	return utf8.RuneLen(r) * 8 * 6
+}
+
 // optimalSegments splits text into the sequence of segments with the fewest
 // total bits, switching between numeric, alphanumeric, byte and Kanji modes.
 // The optimal split depends on the width of the character count indicators,
 // which changes at versions 10 and 27, so the split is recomputed at those
 // boundaries while searching for the smallest version that fits. extraBits is
-// the size of any segments that will be prepended.
+// the size of any segments that will be prepended. With WithLatin1ECI, byte
+// segments hold ISO-8859-1 and a character beyond it is an error.
 func optimalSegments(text string, c encodeConfig, extraBits int) ([]Segment, error) {
 	if text == "" {
 		return nil, nil
 	}
 	if !utf8.ValidString(text) {
+		if c.latin1ECI {
+			return nil, fmt.Errorf("%w: text is not valid UTF-8, so it has no ISO-8859-1 characters", ErrUnencodableChar)
+		}
 		// Invalid UTF-8 can only be carried byte for byte.
-		return simpleSegments(text, c.gs1), nil
+		return simpleSegments(text, c)
+	}
+	if c.latin1ECI && !isLatin1(text) {
+		return nil, fmt.Errorf("%w: %q outside ISO-8859-1", ErrUnencodableChar, firstOutsideLatin1(text))
 	}
 	runes := []rune(text)
 	if len(runes) > maxOptimalChars {
 		return nil, fmt.Errorf("%w: %d characters exceed the maximum of %d", ErrDataTooLong, len(runes), maxOptimalChars)
 	}
 
-	charBits := minCharBits(runes, c.gs1)
+	charBits := minCharBits(runes, c.gs1, c.latin1ECI)
 	var segs []Segment
 	for ver := c.minVer; ; ver++ {
 		if ver == c.minVer || ver == 10 || ver == 27 {
@@ -49,7 +66,7 @@ func optimalSegments(text string, c encodeConfig, extraBits int) ([]Segment, err
 				ver = next - 1
 				continue
 			}
-			segs = splitSegments(text, runes, charModes(runes, ver, c.gs1), c.gs1)
+			segs = splitSegments(text, runes, charModes(runes, ver, c.gs1, c.latin1ECI), c)
 		}
 		capacityBits := symbol.NumDataCodewords(ver, symbol.Level(c.ecc)) * 8
 		usedBits := totalBits(segs, ver)
@@ -70,10 +87,10 @@ func optimalSegments(text string, c encodeConfig, extraBits int) ([]Segment, err
 // minCharBits returns a lower bound, in sixths of a bit, on the data bits of
 // runes in any segmentation: each character in its cheapest mode, as
 // charModes costs them.
-func minCharBits(runes []rune, gs1 bool) int {
+func minCharBits(runes []rune, gs1, latin1ECI bool) int {
 	total := 0
 	for i, r := range runes {
-		cost := utf8.RuneLen(r) * 8 * 6
+		cost := byteCost(r, latin1ECI)
 		switch {
 		case r < utf8.RuneSelf && isNumericByte(byte(r)):
 			cost = 20
@@ -108,8 +125,9 @@ var optimalModes = [4]Mode{ModeByte, ModeAlphanumeric, ModeNumeric, ModeKanji}
 // runes at version ver. It is a dynamic program over (character, mode) pairs;
 // costs are in sixths of a bit so that alphanumeric (5.5 bits/char) and
 // numeric (3.33 bits/char) stay integral. With gs1, the GS separator is
-// alphanumeric ('%') and '%' costs two alphanumeric characters ("%%").
-func charModes(runes []rune, ver int, gs1 bool) []Mode {
+// alphanumeric ('%') and '%' costs two alphanumeric characters ("%%"). With
+// latin1ECI, byte segments hold ISO-8859-1, a byte per character.
+func charModes(runes []rune, ver int, gs1, latin1ECI bool) []Mode {
 	const n = len(optimalModes)
 	var head [n]int // cost of starting a new segment in each mode
 	for j, m := range optimalModes {
@@ -124,7 +142,7 @@ func charModes(runes []rune, ver int, gs1 bool) []Mode {
 		var cur [n]int
 		step := from[i*n : i*n+n]
 
-		cur[0] = prev[0] + utf8.RuneLen(r)*8*6
+		cur[0] = prev[0] + byteCost(r, latin1ECI)
 		step[0] = ModeByte
 		switch {
 		case gs1 && r == '%':
@@ -193,8 +211,9 @@ func modeColumn(m Mode) int {
 
 // splitSegments groups consecutive characters with the same mode into
 // segments. text and runes are the same string; modes[i] is the mode of
-// runes[i].
-func splitSegments(text string, runes []rune, modes []Mode, gs1 bool) []Segment {
+// runes[i]. Byte segments hold ISO-8859-1 under WithLatin1ECI and UTF-8
+// otherwise.
+func splitSegments(text string, runes []rune, modes []Mode, c encodeConfig) []Segment {
 	var segs []Segment
 	start, pos := 0, 0 // byte offsets into text
 	for i, r := range runes {
@@ -202,7 +221,7 @@ func splitSegments(text string, runes []rune, modes []Mode, gs1 bool) []Segment 
 		if i+1 < len(runes) && modes[i+1] == modes[i] {
 			continue
 		}
-		segs = append(segs, makeSegment(modes[i], text[start:pos], gs1))
+		segs = append(segs, makeSegment(modes[i], text[start:pos], c))
 		start = pos
 	}
 	return segs
@@ -210,21 +229,25 @@ func splitSegments(text string, runes []rune, modes []Mode, gs1 bool) []Segment 
 
 // makeSegment builds a segment of mode m for s, which charModes has already
 // verified to be encodable in that mode.
-func makeSegment(m Mode, s string, gs1 bool) Segment {
+func makeSegment(m Mode, s string, c encodeConfig) Segment {
 	var seg Segment
 	var err error
 	switch m {
 	case ModeNumeric:
 		seg, err = NumericSegment(s)
 	case ModeAlphanumeric:
-		if gs1 {
+		if c.gs1 {
 			s = gs1Alphanumeric(s)
 		}
 		seg, err = AlphanumericSegment(s)
 	case ModeKanji:
 		seg, err = KanjiSegment(s)
 	default:
-		seg = BytesSegment([]byte(s))
+		if c.latin1ECI {
+			seg = BytesSegment(latin1Bytes(s))
+		} else {
+			seg = BytesSegment([]byte(s))
+		}
 	}
 	if err != nil {
 		panic("qr: optimal segmentation chose an invalid mode: " + err.Error())

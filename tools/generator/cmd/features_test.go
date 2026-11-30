@@ -48,6 +48,14 @@ func TestEncodeOptionsFlags(t *testing.T) {
 		t.Fatalf("utf8-eci: %+v", res.Segments)
 	}
 
+	res = encodeToPNG(t, "-latin1-eci", "Café")
+	if res.Segments[0].Mode != qr.ModeECI || res.Segments[0].ECI != 3 || res.Text != "Café" {
+		t.Fatalf("latin1-eci: %+v", res.Segments)
+	}
+	if got := res.Segments[1].Data; len(got) != 4 || got[3] != 0xE9 {
+		t.Fatalf("latin1-eci payload = %v, want the ISO-8859-1 bytes of Café", got)
+	}
+
 	gs1 := "0109501101530003" + "10ABC\x1d" + "21XYZ"
 	res = encodeToPNG(t, "-gs1", "-content", gs1)
 	if !res.GS1 || res.Text != gs1 {
@@ -90,6 +98,14 @@ func TestEncodeStyleErrors(t *testing.T) {
 		if err := run(append([]string{"encode", "-stdout", "png"}, append(args, "x")...), &out, &errOut); err == nil {
 			t.Errorf("%v: no error", args)
 		}
+	}
+}
+
+func TestLatin1ECIUnencodable(t *testing.T) {
+	var out, errOut bytes.Buffer
+	err := run([]string{"encode", "-latin1-eci", "-stdout", "png", "10 €"}, &out, &errOut)
+	if !errors.Is(err, qr.ErrUnencodableChar) {
+		t.Fatalf("error = %v, want ErrUnencodableChar", err)
 	}
 }
 

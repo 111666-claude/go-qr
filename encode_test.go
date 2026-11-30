@@ -123,6 +123,138 @@ func TestEncodeBytesUTF8ECI(t *testing.T) {
 	assertEqual(t, want, code)
 }
 
+func TestEncodeLatin1ECI(t *testing.T) {
+	// "Café" in ISO-8859-1 ends in E9, not the C3 A9 of UTF-8.
+	text := "Café"
+	code := mustEncode(t, text, WithLatin1ECI(), WithECC(ECCLow), WithoutECCBoost(), WithMask(0))
+
+	eci, _ := ECISegment(eciLatin1)
+	want, err := EncodeSegments([]Segment{eci, BytesSegment([]byte{'C', 'a', 'f', 0xE9})},
+		WithECC(ECCLow), WithoutECCBoost(), WithMask(0))
+	assertNoError(t, err)
+	assertEqual(t, want, code)
+
+	// The decoded text is the original, from an ECI 3 byte segment whose
+	// payload ends in E9.
+	res, err := Decode(mustImage(t, code, WithScale(4)))
+	assertNoError(t, err)
+	assertEqual(t, text, res.Text)
+	assertEqual(t, ModeECI, res.Segments[0].Mode)
+	assertEqual(t, eciLatin1, res.Segments[0].ECI)
+	assertEqual(t, ModeByte, res.Segments[1].Mode)
+	assertEqual(t, eciLatin1, res.Segments[1].ECI)
+	assertEqual(t, []byte{'C', 'a', 'f', 0xE9}, res.Segments[1].Data)
+}
+
+func TestEncodeLatin1ECIKeepsCheaperModes(t *testing.T) {
+	// Digits and uppercase Latin-1 letters stay in numeric and alphanumeric
+	// segments; only the lowercase "Café" needs a byte segment, which the
+	// ECI governs.
+	code := mustEncode(t, "ORDER 42 Café", WithLatin1ECI(), WithECC(ECCLow), WithoutECCBoost())
+
+	res, err := Decode(mustImage(t, code, WithScale(4)))
+	assertNoError(t, err)
+	assertEqual(t, "ORDER 42 Café", res.Text)
+
+	var modes []Mode
+	var byteData []byte
+	for _, s := range res.Segments {
+		modes = append(modes, s.Mode)
+		if s.Mode == ModeByte {
+			byteData = append(byteData, s.Data...)
+			assertEqual(t, eciLatin1, s.ECI)
+		}
+	}
+	assertEqual(t, []Mode{ModeECI, ModeAlphanumeric, ModeByte}, modes)
+	assertEqual(t, []byte{'a', 'f', 0xE9}, byteData)
+	assertEqual(t, []byte("ORDER 42 C"), res.Segments[1].Data)
+}
+
+func TestEncodeLatin1ECIASCII(t *testing.T) {
+	// Plain ASCII needs no ECI designator, and the option changes nothing.
+	plain, err := Encode("hello", WithMask(0))
+	assertNoError(t, err)
+	withECI, err := Encode("hello", WithLatin1ECI(), WithMask(0))
+	assertNoError(t, err)
+	assertEqual(t, plain, withECI)
+}
+
+func TestEncodeLatin1ECISimpleSegmentation(t *testing.T) {
+	code := mustEncode(t, "Café", WithLatin1ECI(), WithSimpleSegmentation(), WithECC(ECCLow), WithoutECCBoost())
+	eci, _ := ECISegment(eciLatin1)
+	want, err := EncodeSegments([]Segment{eci, BytesSegment([]byte{'C', 'a', 'f', 0xE9})},
+		WithECC(ECCLow), WithoutECCBoost())
+	assertNoError(t, err)
+	assertEqual(t, want, code)
+}
+
+func TestEncodeLatin1ECIUnencodable(t *testing.T) {
+	// '€' (U+20AC) is outside ISO-8859-1: an error, not a silent replacement.
+	for _, text := range []string{"10 €", "€", "Café €", "日本"} {
+		if _, err := Encode(text, WithLatin1ECI()); !errors.Is(err, ErrUnencodableChar) {
+			t.Errorf("Encode(%q) error = %v, want ErrUnencodableChar", text, err)
+		}
+		if _, err := Encode(text, WithLatin1ECI(), WithSimpleSegmentation()); !errors.Is(err, ErrUnencodableChar) {
+			t.Errorf("simple Encode(%q) error = %v, want ErrUnencodableChar", text, err)
+		}
+	}
+	// Invalid UTF-8 is not a set of Latin-1 characters either.
+	if _, err := Encode("bad\xff\xfe", WithLatin1ECI()); !errors.Is(err, ErrUnencodableChar) {
+		t.Errorf("invalid UTF-8 error = %v, want ErrUnencodableChar", err)
+	}
+	// Text that fits still encodes, so the error is about the character.
+	if _, err := Encode("Crème brûlée", WithLatin1ECI()); err != nil {
+		t.Errorf("Encode(Crème brûlée) error = %v", err)
+	}
+}
+
+func TestEncodeLatin1ECIConflictsWithUTF8(t *testing.T) {
+	_, err := Encode("Café", WithLatin1ECI(), WithUTF8ECI())
+	if !errors.Is(err, ErrInvalidArgument) {
+		t.Errorf("error = %v, want ErrInvalidArgument", err)
+	}
+}
+
+func TestEncodeLatin1ECISize(t *testing.T) {
+	// ISO-8859-1 uses one byte per character where UTF-8 uses two, so a
+	// run of accented letters needs fewer bytes and can fit a smaller version.
+	text := strings.Repeat("é", 20)
+	utf8Code := mustEncode(t, text, WithECC(ECCLow), WithoutECCBoost())
+	latin1Code := mustEncode(t, text, WithLatin1ECI(), WithECC(ECCLow), WithoutECCBoost())
+	if latin1Code.Version() >= utf8Code.Version() {
+		t.Errorf("Latin-1 version %d is not smaller than UTF-8 version %d", latin1Code.Version(), utf8Code.Version())
+	}
+}
+
+func TestEncodeStructuredLatin1(t *testing.T) {
+	text := strings.Repeat("Café crème 0123456789 ", 6)
+	codes, err := EncodeStructured(text, WithLatin1ECI(), WithECC(ECCLow), WithVersionRange(1, 2))
+	assertNoError(t, err)
+	if len(codes) < 2 {
+		t.Fatalf("got %d symbols, want a sequence", len(codes))
+	}
+	results := decodeAll(t, codes)
+	// Every symbol declares ISO-8859-1, and the parity is over the Latin-1
+	// bytes, not the UTF-8 ones.
+	var parity byte
+	for _, b := range latin1Bytes(text) {
+		parity ^= b
+	}
+	for i, r := range results {
+		if r.StructuredAppend == nil || r.StructuredAppend.Parity != parity {
+			t.Fatalf("symbol %d parity = %+v, want %#x", i, r.StructuredAppend, parity)
+		}
+		for _, s := range r.Segments {
+			if s.Mode == ModeByte && s.ECI != eciLatin1 {
+				t.Fatalf("symbol %d byte segment ECI = %d, want %d", i, s.ECI, eciLatin1)
+			}
+		}
+	}
+	got, err := JoinStructuredAppend(results...)
+	assertNoError(t, err)
+	assertEqual(t, text, got)
+}
+
 func TestEncodeSegmentsTooLongCount(t *testing.T) {
 	// A byte segment longer than any 16-bit count indicator can describe.
 	_, err := EncodeSegments([]Segment{BytesSegment(make([]byte, 1<<16))})

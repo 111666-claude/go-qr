@@ -24,11 +24,11 @@ type encodeOpts struct {
 	Content string
 	Payload string // payload type; Content holds key=value pairs
 
-	ECC                    string
-	Simple, UTF8ECI, GS1   bool
-	NoBoost, Structured    bool
-	Mask                   int
-	MinVersion, MaxVersion int
+	ECC                             string
+	Simple, UTF8ECI, Latin1ECI, GS1 bool
+	NoBoost, Structured             bool
+	Mask                            int
+	MinVersion, MaxVersion          int
 
 	Style styleOpts
 
@@ -56,6 +56,7 @@ func runEncode(args []string, stdout, stderr io.Writer) error {
 	fs.IntVar(&o.Mask, "mask", -1, "Mask pattern 0-7 (-1 picks the lowest penalty)")
 	fs.BoolVar(&o.Simple, "simple", false, "Encode the whole text in one mode instead of switching modes optimally")
 	fs.BoolVar(&o.UTF8ECI, "utf8-eci", false, "Declare UTF-8 with an ECI designator when the text is not ASCII")
+	fs.BoolVar(&o.Latin1ECI, "latin1-eci", false, "Encode text as ISO-8859-1 with an ECI designator; error on characters it cannot hold")
 	fs.BoolVar(&o.GS1, "gs1", false, "Encode the content as GS1 data, written as (01)09501101530003(10)ABC123 or as a raw element string")
 	fs.BoolVar(&o.Structured, "structured", false, "Split content too long for one symbol over up to 16 linked symbols (files get -1, -2, ... suffixes)")
 
@@ -223,6 +224,9 @@ func (o encodeOpts) encodeOptions() ([]qr.EncodeOption, error) {
 	}
 	if o.UTF8ECI {
 		opts = append(opts, qr.WithUTF8ECI())
+	}
+	if o.Latin1ECI {
+		opts = append(opts, qr.WithLatin1ECI())
 	}
 	if o.GS1 {
 		opts = append(opts, qr.WithGS1())

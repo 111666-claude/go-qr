@@ -56,6 +56,7 @@ argument is encoded. Alternatively, pass the content with `-content`.
 | `-mask int` | -1 | Force mask pattern 0–7; -1 picks the lowest penalty. |
 | `-simple` | off | Encode the whole text in one mode instead of switching modes. |
 | `-utf8-eci` | off | Declare UTF-8 with an ECI designator when the text is not ASCII. |
+| `-latin1-eci` *Since v2.8* | off | Encode text as ISO-8859-1 with an ECI designator; characters it cannot hold are an error. |
 
 ### Rendering and styling
 

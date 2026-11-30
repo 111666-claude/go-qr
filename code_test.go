@@ -148,7 +148,11 @@ func TestEncodeSegments(t *testing.T) {
 
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := EncodeSegments(simpleSegments(tt.text, false), WithECC(tt.ecl))
+			segs, err := simpleSegments(tt.text, encodeConfig{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := EncodeSegments(segs, WithECC(tt.ecl))
 			if (err != nil) != tt.wantErr {
 				t.Errorf("EncodeSegments() error = %v, wantErr %v", err, tt.wantErr)
 			}

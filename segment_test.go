@@ -325,7 +325,10 @@ func TestSimpleSegments(t *testing.T) {
 
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			got := simpleSegments(tt.text, false)
+			got, err := simpleSegments(tt.text, encodeConfig{})
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(got) != len(tt.wantSegments) {
 				t.Fatalf("got %d segments, want %d", len(got), len(tt.wantSegments))
 			}
@@ -408,7 +411,11 @@ func assertSegment(t *testing.T, want, got Segment) {
 }
 
 func TestSimpleSegmentsEmpty(t *testing.T) {
-	if segs := simpleSegments("", false); len(segs) != 0 {
+	segs, err := simpleSegments("", encodeConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(segs) != 0 {
 		t.Fatalf("simpleSegments(\"\") = %d segments, want 0", len(segs))
 	}
 }

@@ -16,6 +16,7 @@ const (
 	fuzzGS1
 	fuzzNoBoost
 	fuzzFixedMask // mask taken from the top three bits
+	fuzzLatin1ECI
 )
 
 // FuzzEncode encodes arbitrary text under arbitrary options and checks that
@@ -26,6 +27,7 @@ func FuzzEncode(f *testing.F) {
 		f.Add(s, uint8(0), uint8(0))
 		f.Add(s, uint8(3), uint8(fuzzUTF8ECI|fuzzGS1))
 		f.Add(s, uint8(1), uint8(fuzzSimple|fuzzNoBoost|fuzzFixedMask|5<<5))
+		f.Add(s, uint8(2), uint8(fuzzLatin1ECI))
 	}
 	f.Fuzz(func(t *testing.T, text string, eccIdx, flags uint8) {
 		ecc := ECC(eccIdx % 4)
@@ -33,7 +35,10 @@ func FuzzEncode(f *testing.F) {
 		if flags&fuzzSimple != 0 {
 			opts = append(opts, WithSimpleSegmentation())
 		}
-		if flags&fuzzUTF8ECI != 0 {
+		latin1 := flags&fuzzLatin1ECI != 0
+		if latin1 {
+			opts = append(opts, WithLatin1ECI())
+		} else if flags&fuzzUTF8ECI != 0 {
 			opts = append(opts, WithUTF8ECI())
 		}
 		gs1 := flags&fuzzGS1 != 0
@@ -51,6 +56,9 @@ func FuzzEncode(f *testing.F) {
 
 		code, err := Encode(text, opts...)
 		if err != nil {
+			if latin1 && errors.Is(err, ErrUnencodableChar) {
+				return // a character outside ISO-8859-1, reported as such
+			}
 			if !errors.Is(err, ErrDataTooLong) {
 				t.Fatalf("Encode(%q): unexpected error %v", text, err)
 			}

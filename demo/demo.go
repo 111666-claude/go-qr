@@ -33,6 +33,7 @@ type EncodeRequest struct {
 	ECC          string    `json:"ecc"` // L, M, Q or H
 	Simple       bool      `json:"simple"`
 	UTF8ECI      bool      `json:"utf8eci"`
+	Latin1ECI    bool      `json:"latin1eci"`
 	ModuleShape  string    `json:"moduleShape"` // square, dot or rounded
 	FinderShape  string    `json:"finderShape"` // square, rounded or circle
 	Foreground   string    `json:"fg"`          // #rgb, #rrggbb or #rrggbbaa
@@ -125,6 +126,9 @@ func encodeErr(req EncodeRequest) (EncodeResponse, error) {
 	}
 	if req.UTF8ECI {
 		encOpts = append(encOpts, qr.WithUTF8ECI())
+	}
+	if req.Latin1ECI {
+		encOpts = append(encOpts, qr.WithLatin1ECI())
 	}
 	code, err := qr.Encode(req.Text, encOpts...)
 	if err != nil {

@@ -86,6 +86,24 @@ func ExampleECISegment() {
 	// version 1
 }
 
+func ExampleWithLatin1ECI() {
+	// Strict ISO/IEC 18004 readers assume ISO-8859-1 for byte-mode data, so
+	// declaring it with an ECI keeps "Café" one byte per character and
+	// unambiguous. The final é is 0xE9, where UTF-8 would write 0xC3 0xA9.
+	code, err := qr.Encode("Café", qr.WithLatin1ECI())
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("version", code.Version())
+
+	// A character outside ISO-8859-1 is an error, not a substitution.
+	_, err = qr.Encode("10 €", qr.WithLatin1ECI())
+	fmt.Println(errors.Is(err, qr.ErrUnencodableChar))
+	// Output:
+	// version 1
+	// true
+}
+
 func ExampleCode_Module() {
 	code, _ := qr.Encode("hi", qr.WithECC(qr.ECCLow), qr.WithMask(0))
 	// Print the top row of the symbol: the two top finder patterns.

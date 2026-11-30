@@ -10,7 +10,7 @@ page lists what the encoder and decoder support, by section of the standard.
 | Numeric, alphanumeric, byte modes | ✅ | ✅ | |
 | Kanji mode (Shift_JIS) | ✅ | ✅ | |
 | Mixed modes, optimal segmentation | ✅ | — | Default for `Encode`. |
-| ECI | ✅ | ✅ | Encoder: any assignment via `ECISegment`, UTF-8 via `WithUTF8ECI`. Decoder: see [character sets](#character-sets). |
+| ECI | ✅ | ✅ | Encoder: any assignment via `ECISegment`, UTF-8 via `WithUTF8ECI`, ISO-8859-1 via `WithLatin1ECI` (*since v2.8*). Decoder: see [character sets](#character-sets). |
 | Structured append | ✅ | ✅ | *Since v2.1.* Up to 16 symbols. |
 | FNC1 in first position (GS1) | ✅ | ✅ | *Since v2.1.* |
 | FNC1 in second position (AIM) | ❌ | ❌ | Reported as `ErrUnsupported`. |

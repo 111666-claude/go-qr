@@ -165,6 +165,9 @@ func ECISegment(assignment int) (Segment, error) {
 // eciUTF8 is the ECI assignment number for UTF-8.
 const eciUTF8 = 26
 
+// eciLatin1 is the ECI assignment number for ISO-8859-1.
+const eciLatin1 = 3
+
 // structuredAppendSegment returns the header that marks a symbol as number
 // index (0-based) of total symbols carrying one message whose bytes XOR to
 // parity (ISO/IEC 18004 §8).
@@ -248,25 +251,63 @@ func isASCII(s string) bool {
 	return true
 }
 
+// isLatin1 reports whether every rune of s is in ISO-8859-1, so that it has a
+// one-byte representation.
+func isLatin1(s string) bool {
+	for _, r := range s {
+		if r > 0xFF {
+			return false
+		}
+	}
+	return true
+}
+
+// latin1Bytes returns the ISO-8859-1 bytes of s. The caller has checked that
+// every character fits with isLatin1.
+func latin1Bytes(s string) []byte {
+	b := make([]byte, 0, len(s))
+	for _, r := range s {
+		b = append(b, byte(r))
+	}
+	return b
+}
+
 // simpleSegments encodes text as a single segment in the most compact mode
 // that can hold all of it: numeric, alphanumeric or byte. With gs1, the GS
-// separator counts as alphanumeric.
-func simpleSegments(text string, gs1 bool) []Segment {
+// separator counts as alphanumeric. With latin1ECI, byte segments hold
+// ISO-8859-1 instead of UTF-8. It returns ErrUnencodableChar when text has a
+// character outside ISO-8859-1, meaning to encode with latin1ECI.
+func simpleSegments(text string, c encodeConfig) ([]Segment, error) {
 	switch {
 	case text == "":
-		return nil
+		return nil, nil
 	case isNumeric(text):
 		s, _ := NumericSegment(text)
-		return []Segment{s}
-	case gs1 && isAlphanumeric(strings.ReplaceAll(text, string(rune(gs1Separator)), "")) &&
+		return []Segment{s}, nil
+	case c.gs1 && isAlphanumeric(strings.ReplaceAll(text, string(rune(gs1Separator)), "")) &&
 		!strings.Contains(text, "\x1d\x1d") && !strings.Contains(text, "\x1d%"):
 		s, _ := AlphanumericSegment(gs1Alphanumeric(text))
-		return []Segment{s}
-	case !gs1 && isAlphanumeric(text):
+		return []Segment{s}, nil
+	case !c.gs1 && isAlphanumeric(text):
 		s, _ := AlphanumericSegment(text)
-		return []Segment{s}
+		return []Segment{s}, nil
+	case c.latin1ECI:
+		if !isLatin1(text) {
+			return nil, fmt.Errorf("%w: %q outside ISO-8859-1", ErrUnencodableChar, firstOutsideLatin1(text))
+		}
+		return []Segment{BytesSegment(latin1Bytes(text))}, nil
 	}
-	return []Segment{BytesSegment([]byte(text))}
+	return []Segment{BytesSegment([]byte(text))}, nil
+}
+
+// firstOutsideLatin1 returns the first rune of s beyond U+00FF, for errors.
+func firstOutsideLatin1(s string) rune {
+	for _, r := range s {
+		if r > 0xFF {
+			return r
+		}
+	}
+	return utf8.RuneError
 }
 
 // totalBits returns the number of bits needed to encode segs at version ver,

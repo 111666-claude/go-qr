@@ -14,7 +14,8 @@
 //
 // EncodeBytes encodes binary data, and EncodeSegments encodes segments built
 // with NumericSegment, AlphanumericSegment, BytesSegment, KanjiSegment and
-// ECISegment exactly as given. WithGS1 marks a GS1 element string, and
+// ECISegment exactly as given. WithUTF8ECI and WithLatin1ECI declare the
+// character set of byte segments, WithGS1 marks a GS1 element string, and
 // EncodeStructured spreads text too long for one symbol over up to 16
 // linked by structured append.
 //

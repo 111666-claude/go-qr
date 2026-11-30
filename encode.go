@@ -19,6 +19,7 @@ type encodeConfig struct {
 	boost          bool
 	simple         bool
 	utf8ECI        bool
+	latin1ECI      bool
 	gs1            bool
 }
 
@@ -34,6 +35,8 @@ func newEncodeConfig(opts []EncodeOption) (encodeConfig, error) {
 		return c, fmt.Errorf("%w: version range %d..%d", ErrInvalidVersion, c.minVer, c.maxVer)
 	case c.fixedMask && (c.mask < 0 || c.mask > 7):
 		return c, fmt.Errorf("%w: mask %d out of range 0..7", ErrInvalidArgument, c.mask)
+	case c.utf8ECI && c.latin1ECI:
+		return c, fmt.Errorf("%w: cannot declare both UTF-8 and ISO-8859-1 with an ECI designator", ErrInvalidArgument)
 	}
 	return c, nil
 }
@@ -76,9 +79,25 @@ func WithSimpleSegmentation() EncodeOption {
 // WithUTF8ECI prefixes the data with an ECI designator declaring UTF-8 when
 // the text is not pure ASCII. Readers that follow ISO/IEC 18004 otherwise
 // assume ISO-8859-1 for byte-mode data, although most phone scanners guess
-// UTF-8 anyway. Ignored by EncodeSegments.
+// UTF-8 anyway. It cannot be combined with WithLatin1ECI. Ignored by
+// EncodeSegments.
 func WithUTF8ECI() EncodeOption {
 	return func(c *encodeConfig) { c.utf8ECI = true }
+}
+
+// WithLatin1ECI encodes text as ISO-8859-1 when every character fits, and
+// prefixes a byte segment with the ECI designator declaring ISO-8859-1
+// (assignment 3) instead of writing UTF-8. European text such as "Café" then
+// costs one byte per character in byte segments, and a reader that follows
+// ISO/IEC 18004 reads it without guessing. Encode still switches to numeric
+// and alphanumeric segments where that is cheaper.
+//
+// A character outside ISO-8859-1, such as '€', U+20AC, or any Kanji, makes
+// Encode return an error wrapping ErrUnencodableChar; nothing is substituted.
+// The option cannot be combined with WithUTF8ECI. Ignored by EncodeBytes and
+// EncodeSegments, which write their data as given.
+func WithLatin1ECI() EncodeOption {
+	return func(c *encodeConfig) { c.latin1ECI = true }
 }
 
 // WithGS1 marks the data as a GS1 element string, such as
@@ -95,6 +114,10 @@ func WithGS1() EncodeOption {
 // when there is room), the smallest fitting version, optimal mode switching
 // between numeric, alphanumeric, byte and Kanji segments, and the
 // lowest-penalty mask.
+//
+// Byte segments hold UTF-8 unless WithLatin1ECI selects ISO-8859-1. Text
+// that fits in neither, such as a character outside ISO-8859-1 under
+// WithLatin1ECI, makes Encode return ErrUnencodableChar.
 func Encode(text string, opts ...EncodeOption) (*Code, error) {
 	c, err := newEncodeConfig(opts)
 	if err != nil {
@@ -115,12 +138,20 @@ func textSegments(text string, c encodeConfig, header []Segment) ([]Segment, err
 	if c.gs1 {
 		prefix = append(prefix, fnc1Segment())
 	}
+	if c.latin1ECI && !isASCII(text) {
+		eci, _ := ECISegment(eciLatin1)
+		prefix = append(prefix, eci)
+	}
 	if c.utf8ECI && !isASCII(text) {
 		eci, _ := ECISegment(eciUTF8)
 		prefix = append(prefix, eci)
 	}
 	if c.simple {
-		return append(prefix, simpleSegments(text, c.gs1)...), nil
+		segs, err := simpleSegments(text, c)
+		if err != nil {
+			return nil, err
+		}
+		return append(prefix, segs...), nil
 	}
 	data, err := optimalSegments(text, c, totalBits(prefix, MinVersion))
 	if err != nil {
@@ -138,7 +169,8 @@ const maxStructuredAppend = 16
 // reader can reassemble the message (see JoinStructuredAppend). Restrict the
 // size of each symbol with WithVersionRange. A text that fits in one symbol
 // yields a single code without a header. The text is split between
-// characters, so every symbol holds valid UTF-8.
+// characters, so every symbol holds valid UTF-8, or with WithLatin1ECI, a
+// whole number of ISO-8859-1 characters.
 func EncodeStructured(text string, opts ...EncodeOption) ([]*Code, error) {
 	c, err := newEncodeConfig(opts)
 	if err != nil {
@@ -151,8 +183,17 @@ func EncodeStructured(text string, opts ...EncodeOption) ([]*Code, error) {
 	}
 
 	var parity byte
-	for i := 0; i < len(text); i++ {
-		parity ^= text[i]
+	if c.latin1ECI {
+		if !isLatin1(text) {
+			return nil, fmt.Errorf("%w: %q outside ISO-8859-1", ErrUnencodableChar, firstOutsideLatin1(text))
+		}
+		for _, b := range latin1Bytes(text) {
+			parity ^= b
+		}
+	} else {
+		for i := 0; i < len(text); i++ {
+			parity ^= text[i]
+		}
 	}
 	runes := []rune(text)
 	for n := 2; n <= min(maxStructuredAppend, len(runes)); n++ {

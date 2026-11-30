@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `WithLatin1ECI` makes `Encode` and `EncodeStructured` write text as
+  ISO-8859-1 and declare it with ECI assignment 3, so Western European
+  text such as "Café" costs one byte per character and strict ISO/IEC
+  18004 readers need not guess between UTF-8 and Latin-1. Numeric and
+  alphanumeric segments are still used where they are cheaper. A
+  character outside ISO-8859-1, such as `€`, is reported with
+  `ErrUnencodableChar` instead of being replaced. The option cannot be
+  combined with `WithUTF8ECI`; `EncodeBytes` and `EncodeSegments` are
+  unchanged.
+
 ### Performance
 
 - The levels of the image pyramid that `Decode` and `DecodeAll` search

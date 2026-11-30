@@ -30,6 +30,7 @@ fit in version 40 at the requested level; see [Errors](../reference/errors.md).
 | `WithMask(m)` | lowest penalty | Force mask pattern 0–7. |
 | `WithSimpleSegmentation()` | optimal | Encode the whole text in one mode. Faster, but larger for mixed content. |
 | `WithUTF8ECI()` | off | Declare UTF-8 with an ECI designator when the text is not ASCII. |
+| `WithLatin1ECI()` *Since v2.8* | off | Encode text as ISO-8859-1 with an ECI designator; error on characters it cannot hold. |
 | `WithGS1()` *Since v2.1* | off | Mark the data as a GS1 element string. |
 
 ### Choosing an error correction level
@@ -49,6 +50,23 @@ but ISO/IEC 18004 says readers should assume ISO-8859-1 unless an ECI
 designator says otherwise. `WithUTF8ECI()` adds that designator (12 extra
 bits) when the text is not plain ASCII. Use it for codes read by industrial
 or strict scanners.
+
+For Western European text, `WithLatin1ECI()` (*since v2.8*) writes the bytes
+as ISO-8859-1 and adds the ECI designator for it, so `"Café"` becomes the
+four bytes `C a f E9` instead of the UTF-8 `C a f C3 A9`. Latin-1 holds one
+byte per character, so accented text takes less room than in UTF-8, and a
+reader that follows the standard shows it correctly without guessing. Numeric
+and alphanumeric segments are still used where they are cheaper.
+
+```go
+code, err := qr.Encode("Café crème", qr.WithLatin1ECI())
+```
+
+A character that ISO-8859-1 cannot represent, such as `€` (U+20AC) or any
+Kanji, makes `Encode` return `ErrUnencodableChar`; nothing is replaced or
+dropped. Only ISO-8859-1 is offered this way: characters in Windows-1252 but
+not Latin-1, such as `€` and the curly quotes, are not encodable with this
+option. `WithLatin1ECI()` and `WithUTF8ECI()` are mutually exclusive.
 
 ## Binary data and explicit segments
 
@@ -121,7 +139,8 @@ text, err := qr.JoinStructuredAppend(results...)
 ```
 
 Text that fits in one symbol yields a single code without a header. The split
-happens between characters, so every symbol holds valid UTF-8.
+happens between characters, so every symbol holds valid UTF-8 (or, with
+`WithLatin1ECI()`, whole ISO-8859-1 characters).
 
 ## Inspecting a code
 

@@ -92,6 +92,10 @@ not accept rounded or circular finders.
   bytes from `DecodeResult.Segments` and convert them yourself.
 - For strict scanners that ignore UTF-8 without an ECI, encode with
   `qr.WithUTF8ECI()`.
+- For Western European text that a strict reader shows as `Ã©` instead of
+  `é`, it is read as ISO-8859-1. Encode with `qr.WithLatin1ECI()` (*since
+  v2.8*), which writes the ISO-8859-1 bytes and declares them; a character it
+  cannot hold, such as `€`, is reported with `ErrUnencodableChar`.
 
 ## The CLI lacks a recent option
 
