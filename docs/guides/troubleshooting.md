@@ -16,7 +16,9 @@ It reports the most common causes directly:
   a gradient and the finder colors, needs at least 40% luminance contrast
   with the background. Darken the foreground or lighten the background.
 - **Inverted colors.** Light modules on a dark background are rejected by
-  many scanners. Swap the colors.
+  many scanners. Swap the colors, or for a code shown only on a dark page
+  check it with [`VerifyInverted`](rendering.md#light-codes-on-dark)
+  (*since v2.8*) instead.
 - **Logo too large.** Use `qr.WithECC(qr.ECCHigh)` and a ratio around 0.2;
   see [Logos](rendering.md#logos).
 

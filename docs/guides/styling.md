@@ -43,7 +43,9 @@ so:
 
 - **Verify the exact options** before publishing. `Verify` decodes the
   rendering and checks the contrast of every dark color in use, including
-  both ends of a gradient and the finder colors. `Grade` (*Since v2.7*)
+  both ends of a gradient and the finder colors; for a light code on a dark
+  background, `VerifyInverted` (*Since v2.8*) checks it the other way and
+  reads it back as an inverted symbol. `Grade` (*Since v2.7*)
   grades the rendering, or a photo of the print, by the quality
   parameters of ISO/IEC 15415; see
   [Grading print quality](decoding.md#grading-print-quality).

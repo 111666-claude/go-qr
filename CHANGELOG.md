@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `VerifyInverted` is `Verify` for codes drawn light on dark, as a dark
+  page or terminal shows them: it checks the colors in that direction, every
+  color dark modules are painted with against the background, and reads the
+  raster rendering back as light modules on a dark background, by hard
+  decisions only. A rendering in the default colors, low contrast and
+  rendering that decodes to other data fail, as in `Verify`; gradients count
+  at both ends, and translucent colors, the finder colors and a logo count
+  as they render. `Verify` keeps rejecting light-on-dark renderings, and
+  PNG, SVG and `Decode` are unchanged.
+
 ### Performance
 
 - The levels of the image pyramid that `Decode` and `DecodeAll` search

@@ -52,7 +52,8 @@ output, whose scale is in user units, has no such limit.
 
 Readers need strong contrast: keep the foreground dark and the background
 light. Light-on-dark codes are readable by this library's decoder and some
-apps, but many scanners reject them.
+apps, but many scanners reject them. To check one, use
+[`VerifyInverted`](#checking-readability).
 
 ## Logos
 
@@ -100,6 +101,34 @@ png, err := code.PNG(opts...)
 Call it whenever colors, styles or logos come from users or designers.
 `Verify` checks the raster rendering; SVG output with the same options draws
 the same modules.
+
+### Light codes on dark
+
+*Since v2.8.* A code shown on a dark page, such as a dark interface, has
+light modules and a dark background, and `Verify` rejects it as inverted:
+many phone scanners read only dark codes on light. `VerifyInverted` checks it
+in that direction instead, for a place where the code is not meant for a
+phone camera:
+
+```go
+inverted := []qr.RenderOption{
+	qr.WithForeground(color.RGBA{R: 0xf5, G: 0xf0, B: 0xe1, A: 0xff}),
+	qr.WithBackground(color.RGBA{R: 0x10, G: 0x20, B: 0x50, A: 0xff}),
+}
+if err := code.VerifyInverted(inverted...); err != nil {
+	return err // ErrUnreadable for a rendering in the default colors, or too little contrast
+}
+```
+
+It checks every color dark modules are painted with, a gradient's ends and
+the finder colors, against the background in the inverted direction, and
+reads the rendering back as light modules on dark, by hard decisions only.
+Gradients, shapes and logos work as with `Verify`. A transparent background
+composites over white, which is light, so it fails: give the code the dark
+background it is shown on.
+
+A code shown to phone cameras should still have a dark version, or an image
+of one, next to it; `Verify` is the check for that one.
 
 `Verify` answers whether a design reads; `Grade` (*Since v2.7*) tells how
 well, by the print quality parameters of ISO/IEC 15415, for the rendering

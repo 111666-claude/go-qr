@@ -172,6 +172,25 @@ func ExampleCode_Verify() {
 	// true
 }
 
+func ExampleCode_VerifyInverted() {
+	code, _ := qr.Encode("https://example.com", qr.WithECC(qr.ECCHigh))
+
+	dark := []qr.RenderOption{
+		qr.WithForeground(color.RGBA{R: 0xf5, G: 0xf0, B: 0xe1, A: 0xff}),
+		qr.WithBackground(color.RGBA{R: 0x10, G: 0x20, B: 0x50, A: 0xff}),
+	}
+	fmt.Println(code.VerifyInverted(dark...))
+
+	// The default colors read dark on light, and Verify rejects them the
+	// other way around.
+	fmt.Println(errors.Is(code.VerifyInverted(), qr.ErrUnreadable))
+	fmt.Println(errors.Is(code.Verify(dark...), qr.ErrUnreadable))
+	// Output:
+	// <nil>
+	// true
+	// true
+}
+
 func ExampleEncodeStructured() {
 	text := strings.Repeat("A long message split across symbols. ", 8)
 	codes, err := qr.EncodeStructured(text, qr.WithECC(qr.ECCLow), qr.WithVersionRange(1, 3))

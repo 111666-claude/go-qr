@@ -81,6 +81,11 @@ type decodeConfig struct {
 	maxSymbolsSet bool
 	noInverted    bool
 	ctx           context.Context // nil for none
+
+	// fixedPolarity limits the search to the polarity in inverted, rather
+	// than searching the image as is and inverted, for Verify.
+	fixedPolarity bool
+	inverted      bool
 }
 
 // canceled returns the error of c's context once it is done.
@@ -225,11 +230,35 @@ func searchImage(img image.Image, cfg decodeConfig, read gridReader) (*DecodeRes
 	}
 
 	// fast tries the fast path, which reads crisp, axis-aligned images such
-	// as rendered ones.
+	// as rendered ones. threshold separates the two polarities either way.
 	fast := func(inverted bool) (*DecodeResult, error, bool) {
 		grid, box, err := detect.FastSample(l, w, h, threshold, inverted)
 		res, err := try(grid, box, inverted, err)
 		return res, err, err == nil || errors.Is(err, ErrUnsupported)
+	}
+	// A fixed polarity, which Verify asks for, searches only for symbols of
+	// that polarity, rather than the image as is first: the caller knows
+	// which one its rendering has, and a code that reads only in the other
+	// polarity must not pass. Its image is a fresh rendering, crisp and
+	// evenly lit, so the fast path usually reads it, and one robust pass at
+	// full resolution covers the styles it cannot; the pyramid is for
+	// photos.
+	if cfg.fixedPolarity {
+		if res, err, done := fast(cfg.inverted); done {
+			return res, err
+		}
+		if cfg.fastPathOnly {
+			return nil, firstErr
+		}
+		if err := cfg.canceled(); err != nil {
+			return nil, err
+		}
+		res, err := robustDecode(cfg.ctx, detect.HybridThresholds(l, w, h), cfg.inverted, 1, false, l, w, h, read)
+		if err == nil || errors.Is(err, ErrUnsupported) {
+			return res, err
+		}
+		note(err)
+		return nil, firstErr
 	}
 	if cfg.fastPathOnly {
 		for _, inverted := range cfg.polarities() {
