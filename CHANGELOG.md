@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `WithFNC1SecondPosition` marks a symbol with FNC1 in second position and
+  an AIM application indicator — a single letter or two digits, such as
+  `"A"` or `"05"` — for industrial scanning systems that do not use GS1.
+  The decoder reads these symbols instead of reporting `ErrUnsupported`
+  and gives the indicator as `DecodeResult.FNC1SecondPosition`; the new
+  `ModeFNC1Second` identifies the segment. The indicator counts toward
+  the capacity, combines with ECI and structured append, and cannot be
+  combined with `WithGS1`.
+
 ### Performance
 
 - The levels of the image pyramid that `Decode` and `DecodeAll` search

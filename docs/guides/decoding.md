@@ -27,6 +27,7 @@ fmt.Println(res.Text)
 | `Segments` | Each segment: `Mode`, `NumChars`, the `ECI` in effect (-1 for none), and the raw `Data` (digits, characters, bytes, or Shift_JIS for Kanji). |
 | `StructuredAppend` *Since v2.1* | Position in a sequence, when the symbol is one of several; see [joining](encoding.md#data-too-long-for-one-symbol). |
 | `GS1` *Since v2.1* | The symbol carries a GS1 element string. |
+| `FNC1SecondPosition` *Since v2.8* | The AIM application indicator of an FNC1-in-second-position symbol, such as `"05"` or `"A"`; `""` for any other symbol. |
 | `ErrorsCorrected` *Since v2.7* | The number of codewords error correction repaired. |
 | `UnusedErrorCorrection` *Since v2.7* | The share of error correction left unused, from 1 (no errors) to 0, by the block that needed most; see below. |
 | `SoftDecision` *Since v2.7* | Hard decisions did not read the symbol; soft decisions did (see [below](#what-the-decoder-reads)). |
@@ -88,10 +89,11 @@ last, and every sampled symbol is also read mirrored.
 | Version information of version 7+ symbols, with error correction | ✅ |
 | Numeric, alphanumeric, byte and Kanji segments | ✅ |
 | Structured append and GS1 (FNC1 in first position) | ✅ *Since v2.1* |
+| FNC1 in second position (AIM application indicator) | ✅ *Since v2.8* |
 | Lens distortion | ✅ moderate; strong wide-angle distortion of large symbols ⚠️ |
 | Curved surfaces (bottles, cans) | ⚠️ small symbols only |
 | Several symbols in one image | ✅ with `DecodeAll` *Since v2.6* |
-| Micro QR, rMQR, FNC1 in second position, Hanzi mode | ❌ `ErrUnsupported` |
+| Micro QR, rMQR, Hanzi mode | ❌ `ErrUnsupported` |
 
 When a located symbol does not decode, the decoder reads its modules
 again with soft decisions (*Since v2.7*): the function patterns, whose

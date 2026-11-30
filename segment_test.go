@@ -413,11 +413,38 @@ func TestSimpleSegmentsEmpty(t *testing.T) {
 	}
 }
 
+func TestFNC1SecondCodeword(t *testing.T) {
+	// A two-digit number is its value plus 100, a letter its ASCII value;
+	// both decode back. The letters d-z share their codewords with the
+	// numbers 00-22, so only a-c of the lowercase letters round-trip.
+	for indicator, want := range map[string]int{"00": 100, "05": 105, "99": 199, "A": 0x41, "Z": 0x5A, "a": 0x61, "c": 0x63} {
+		v, ok := fnc1SecondCodeword(indicator)
+		if !ok {
+			t.Fatalf("fnc1SecondCodeword(%q) not ok", indicator)
+		}
+		assertEqual(t, want, v)
+		got, ok := fnc1SecondIndicator(v)
+		if !ok || got != indicator {
+			t.Errorf("fnc1SecondIndicator(%d) = %q, %v; want %q", v, got, ok, indicator)
+		}
+	}
+	for _, bad := range []string{"", "1", "123", "AB", "1A", "%", "é"} {
+		if _, ok := fnc1SecondCodeword(bad); ok {
+			t.Errorf("fnc1SecondCodeword(%q) ok, want invalid", bad)
+		}
+	}
+	for _, bad := range []int{0, 91, 200, 255} {
+		if _, ok := fnc1SecondIndicator(bad); ok {
+			t.Errorf("fnc1SecondIndicator(%d) ok, want invalid", bad)
+		}
+	}
+}
+
 func TestModeString(t *testing.T) {
 	for m, want := range map[Mode]string{
 		ModeNumeric: "numeric", ModeAlphanumeric: "alphanumeric", ModeByte: "byte",
 		ModeKanji: "kanji", ModeECI: "eci", ModeStructuredAppend: "structured append",
-		ModeFNC1: "fnc1", Mode(0x6): "Mode(0x6)",
+		ModeFNC1: "fnc1", ModeFNC1Second: "fnc1 second position", Mode(0x6): "Mode(0x6)",
 	} {
 		assertEqual(t, want, m.String())
 	}

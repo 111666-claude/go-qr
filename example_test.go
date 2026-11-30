@@ -73,6 +73,18 @@ func ExampleEncodeSegments() {
 	// version 2
 }
 
+func ExampleWithFNC1SecondPosition() {
+	// Industrial scanning systems that follow AIM use an application
+	// indicator instead of GS1.
+	code, err := qr.Encode("ABC123", qr.WithFNC1SecondPosition("05"))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("version", code.Version(), "ecc", code.ECC(), "size", code.Size())
+	// Output:
+	// version 1 ecc H size 21
+}
+
 func ExampleECISegment() {
 	// Declare UTF-8 explicitly for strict ISO/IEC 18004 readers. Encode does
 	// this automatically with WithUTF8ECI.

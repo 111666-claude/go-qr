@@ -374,7 +374,9 @@ func TestParseBitstreamMalformed(t *testing.T) {
 		{"invalid ECI designator", pack(0x7, 4, 0xE0, 8), ErrDecodeFailed},
 		{"unknown mode", pack(0xF, 4), ErrDecodeFailed},
 		{"truncated structured append", pack(0x3, 4), ErrDecodeFailed},
-		{"FNC1 second position", pack(0x9, 4), ErrUnsupported},
+		{"truncated FNC1 second position", pack(0x9, 4), ErrDecodeFailed},
+		{"FNC1 second position indicator too low", pack(0x9, 4, 91, 8), ErrDecodeFailed},
+		{"FNC1 second position indicator too high", pack(0x9, 4, 200, 8), ErrDecodeFailed},
 		{"hanzi", pack(0xD, 4), ErrUnsupported},
 	}
 	for _, tc := range cases {
@@ -383,6 +385,59 @@ func TestParseBitstreamMalformed(t *testing.T) {
 				t.Errorf("error = %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestParseBitstreamFNC1SecondPosition(t *testing.T) {
+	// Mode 0x9, then the 8-bit indicator: a two-digit number as its value
+	// plus 100, a letter as its ASCII value.
+	pack := func(indicator int, text string) []byte {
+		var bb bitbuffer.Buffer
+		bb.AppendBits(0x9, 4)
+		bb.AppendBits(indicator, 8)
+		s, err := AlphanumericSegment(text)
+		assertNoError(t, err)
+		bb.AppendBits(int(ModeAlphanumeric), 4)
+		bb.AppendBits(len(text), 9)
+		bb.AppendBuffer(&s.data)
+		return bb.Bytes()
+	}
+	cases := []struct {
+		name      string
+		data      []byte
+		indicator string
+		text      string
+	}{
+		{"numeric indicator", pack(105, "QR"), "05", "QR"},
+		{"letter indicator", pack(0x41, "QR"), "A", "QR"},
+		// '%' in alphanumeric data is the FNC1 separator, as in GS1 symbols.
+		{"separator", pack(105, "Q%R"), "05", "Q\x1dR"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bs, err := parseBitstream(tc.data, 1)
+			assertNoError(t, err)
+			assertEqual(t, tc.indicator, bs.fnc1Second)
+			assertEqual(t, false, bs.gs1)
+			assertEqual(t, tc.text, bs.text)
+			if len(bs.segs) == 0 || bs.segs[0].Mode != ModeFNC1Second || string(bs.segs[0].Data) != tc.indicator {
+				t.Errorf("first segment = %+v, want the FNC1 second position indicator %q", bs.segs[0], tc.indicator)
+			}
+		})
+	}
+}
+
+func TestDecodeFNC1SecondPosition(t *testing.T) {
+	const text = "01095011015300031725010110ABC123"
+	for _, indicator := range []string{"05", "A"} {
+		code := mustEncode(t, text, WithFNC1SecondPosition(indicator), WithMask(0))
+		res := mustDecode(t, mustImage(t, code, WithScale(4)), WithFastPathOnly())
+		assertEqual(t, indicator, res.FNC1SecondPosition)
+		assertEqual(t, false, res.GS1)
+		assertEqual(t, text, res.Text)
+		if len(res.Segments) == 0 || res.Segments[0].Mode != ModeFNC1Second || string(res.Segments[0].Data) != indicator {
+			t.Errorf("Segments[0] = %+v, want the FNC1 second position indicator %q", res.Segments[0], indicator)
+		}
 	}
 }
 

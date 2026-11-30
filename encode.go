@@ -20,6 +20,7 @@ type encodeConfig struct {
 	simple         bool
 	utf8ECI        bool
 	gs1            bool
+	fnc1Second     string // AIM application indicator, "" for none
 }
 
 func newEncodeConfig(opts []EncodeOption) (encodeConfig, error) {
@@ -34,6 +35,12 @@ func newEncodeConfig(opts []EncodeOption) (encodeConfig, error) {
 		return c, fmt.Errorf("%w: version range %d..%d", ErrInvalidVersion, c.minVer, c.maxVer)
 	case c.fixedMask && (c.mask < 0 || c.mask > 7):
 		return c, fmt.Errorf("%w: mask %d out of range 0..7", ErrInvalidArgument, c.mask)
+	case c.gs1 && c.fnc1Second != "":
+		return c, fmt.Errorf("%w: FNC1 in first position (WithGS1) and in second position cannot be combined", ErrInvalidArgument)
+	case c.fnc1Second != "":
+		if _, ok := fnc1SecondCodeword(c.fnc1Second); !ok {
+			return c, fmt.Errorf("%w: FNC1 second position application indicator %q is not a letter or two digits", ErrInvalidArgument, c.fnc1Second)
+		}
 	}
 	return c, nil
 }
@@ -91,6 +98,19 @@ func WithGS1() EncodeOption {
 	return func(c *encodeConfig) { c.gs1 = true }
 }
 
+// WithFNC1SecondPosition marks the data as belonging to an AIM-recognized
+// application, as some industrial scanning systems expect, by writing the
+// FNC1-in-second-position indicator. indicator is the application indicator:
+// a single letter A-Z or a-z, or two digits 00-99 (ISO/IEC 18004 §7.4.8).
+// Note that the lowercase letters d-z share their codewords with the numeric
+// indicators 00-22 and decode as the number. As with WithGS1, write the
+// ASCII GS character (0x1D) where the application uses FNC1 as a field
+// separator. It cannot be combined with WithGS1, and is ignored by
+// EncodeBytes and EncodeSegments. Since v2.8.
+func WithFNC1SecondPosition(indicator string) EncodeOption {
+	return func(c *encodeConfig) { c.fnc1Second = indicator }
+}
+
 // Encode encodes text into a QR Code. By default it uses ECCMedium (boosted
 // when there is room), the smallest fitting version, optimal mode switching
 // between numeric, alphanumeric, byte and Kanji segments, and the
@@ -112,13 +132,19 @@ func Encode(text string, opts ...EncodeOption) (*Code, error) {
 // data.
 func textSegments(text string, c encodeConfig, header []Segment) ([]Segment, error) {
 	prefix := append([]Segment(nil), header...)
-	if c.gs1 {
+	switch {
+	case c.gs1:
 		prefix = append(prefix, fnc1Segment())
+	case c.fnc1Second != "":
+		prefix = append(prefix, fnc1SecondSegment(c.fnc1Second))
 	}
 	if c.utf8ECI && !isASCII(text) {
 		eci, _ := ECISegment(eciUTF8)
 		prefix = append(prefix, eci)
 	}
+	// FNC1 symbols, in first or second position, write the GS separator as
+	// '%' in alphanumeric segments.
+	c.gs1 = c.gs1 || c.fnc1Second != ""
 	if c.simple {
 		return append(prefix, simpleSegments(text, c.gs1)...), nil
 	}

@@ -14,9 +14,9 @@
 //
 // EncodeBytes encodes binary data, and EncodeSegments encodes segments built
 // with NumericSegment, AlphanumericSegment, BytesSegment, KanjiSegment and
-// ECISegment exactly as given. WithGS1 marks a GS1 element string, and
-// EncodeStructured spreads text too long for one symbol over up to 16
-// linked by structured append.
+// ECISegment exactly as given. WithGS1 marks a GS1 element string,
+// WithFNC1SecondPosition an AIM application, and EncodeStructured spreads
+// text too long for one symbol over up to 16 linked by structured append.
 //
 // # Rendering
 //

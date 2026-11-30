@@ -13,7 +13,7 @@ page lists what the encoder and decoder support, by section of the standard.
 | ECI | ✅ | ✅ | Encoder: any assignment via `ECISegment`, UTF-8 via `WithUTF8ECI`. Decoder: see [character sets](#character-sets). |
 | Structured append | ✅ | ✅ | *Since v2.1.* Up to 16 symbols. |
 | FNC1 in first position (GS1) | ✅ | ✅ | *Since v2.1.* |
-| FNC1 in second position (AIM) | ❌ | ❌ | Reported as `ErrUnsupported`. |
+| FNC1 in second position (AIM) | ✅ | ✅ | *Since v2.8.* |
 | Mask selection by penalty score | ✅ | — | All eight masks scored per §7.8.3. |
 | Format and version information with BCH correction | ✅ | ✅ | Decoder corrects up to 3 bit errors. |
 | Mirror images | — | ✅ | |

@@ -23,6 +23,12 @@ func TestEncodeOptionValidation(t *testing.T) {
 		{"max above 40", []EncodeOption{WithVersionRange(1, 41)}, ErrInvalidVersion},
 		{"mask too large", []EncodeOption{WithMask(8)}, ErrInvalidArgument},
 		{"mask negative", []EncodeOption{WithMask(-1)}, ErrInvalidArgument},
+		{"FNC1 second position one digit", []EncodeOption{WithFNC1SecondPosition("1")}, ErrInvalidArgument},
+		{"FNC1 second position three digits", []EncodeOption{WithFNC1SecondPosition("123")}, ErrInvalidArgument},
+		{"FNC1 second position two letters", []EncodeOption{WithFNC1SecondPosition("AB")}, ErrInvalidArgument},
+		{"FNC1 second position letter and digit", []EncodeOption{WithFNC1SecondPosition("1A")}, ErrInvalidArgument},
+		{"FNC1 second position not ASCII", []EncodeOption{WithFNC1SecondPosition("é")}, ErrInvalidArgument},
+		{"FNC1 both positions", []EncodeOption{WithGS1(), WithFNC1SecondPosition("05")}, ErrInvalidArgument},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,6 +101,71 @@ func TestEncodeUTF8ECI(t *testing.T) {
 	want, err := EncodeSegments(append([]Segment{eci}, segs...), WithECC(ECCLow), WithoutECCBoost(), WithMask(0))
 	assertNoError(t, err)
 	assertEqual(t, want, code)
+}
+
+func TestEncodeFNC1SecondPosition(t *testing.T) {
+	// The indicator is the 8-bit codeword after the mode indicator: the
+	// value of a two-digit number plus 100, or the ASCII value of a letter
+	// (ISO/IEC 18004 §7.4.8).
+	seg05 := fnc1SecondSegment("05")
+	assertEqual(t, ModeFNC1Second, seg05.Mode())
+	assertEqual(t, []byte{105}, seg05.data.Bytes())
+	segA := fnc1SecondSegment("A")
+	assertEqual(t, []byte{byte('A')}, segA.data.Bytes())
+
+	// Encode writes the indicator segment before the data, exactly like the
+	// explicit segments.
+	for _, indicator := range []string{"05", "A"} {
+		const text = "01095011015300031725010110ABC123"
+		code, err := Encode(text, WithFNC1SecondPosition(indicator), WithECC(ECCLow), WithoutECCBoost(), WithMask(0))
+		assertNoError(t, err)
+		segs, _ := optSegs(text, ECCLow, MinVersion, MaxVersion)
+		want, err := EncodeSegments(append([]Segment{fnc1SecondSegment(indicator)}, segs...), WithECC(ECCLow), WithoutECCBoost(), WithMask(0))
+		assertNoError(t, err)
+		assertEqual(t, want, code)
+	}
+}
+
+func TestEncodeFNC1SecondPositionCountsTowardCapacity(t *testing.T) {
+	// Version 1-L holds 152 data bits: a 17-byte segment (12 + 136 bits)
+	// fits, but not with the 12-bit FNC1 indicator in front of it.
+	text := strings.Repeat("é", 8) + "a"
+	code, err := Encode(text, WithECC(ECCLow), WithVersionRange(1, 1))
+	assertNoError(t, err)
+	assertEqual(t, 1, code.Version())
+	if _, err := Encode(text, WithECC(ECCLow), WithVersionRange(1, 1), WithFNC1SecondPosition("05")); !errors.Is(err, ErrDataTooLong) {
+		t.Errorf("error = %v, want ErrDataTooLong", err)
+	}
+}
+
+func TestEncodeFNC1SecondPositionWithECI(t *testing.T) {
+	// The FNC1 indicator precedes the ECI designator.
+	const text = "héllo wörld"
+	code, err := Encode(text, WithFNC1SecondPosition("A"), WithUTF8ECI(), WithECC(ECCLow), WithoutECCBoost(), WithMask(0))
+	assertNoError(t, err)
+	eci, _ := ECISegment(eciUTF8)
+	segs, _ := optSegs(text, ECCLow, MinVersion, MaxVersion)
+	want, err := EncodeSegments(append([]Segment{fnc1SecondSegment("A"), eci}, segs...), WithECC(ECCLow), WithoutECCBoost(), WithMask(0))
+	assertNoError(t, err)
+	assertEqual(t, want, code)
+}
+
+func TestEncodeStructuredFNC1SecondPosition(t *testing.T) {
+	// Every symbol of the sequence carries the structured append header and
+	// then the FNC1 indicator.
+	text := strings.Repeat("FNC1 second position with structured append. ", 4)
+	codes, err := EncodeStructured(text, WithFNC1SecondPosition("05"), WithVersionRange(1, 2))
+	assertNoError(t, err)
+	if len(codes) < 2 {
+		t.Fatalf("got %d symbol, want a sequence", len(codes))
+	}
+	for i, code := range codes {
+		res := mustDecode(t, mustImage(t, code, WithScale(4)), WithFastPathOnly())
+		if res.StructuredAppend == nil || res.StructuredAppend.Index != i || res.StructuredAppend.Total != len(codes) {
+			t.Errorf("symbol %d: StructuredAppend = %+v", i, res.StructuredAppend)
+		}
+		assertEqual(t, "05", res.FNC1SecondPosition)
+	}
 }
 
 func TestEncodeUTF8ECICountsTowardCapacity(t *testing.T) {

@@ -31,6 +31,7 @@ fit in version 40 at the requested level; see [Errors](../reference/errors.md).
 | `WithSimpleSegmentation()` | optimal | Encode the whole text in one mode. Faster, but larger for mixed content. |
 | `WithUTF8ECI()` | off | Declare UTF-8 with an ECI designator when the text is not ASCII. |
 | `WithGS1()` *Since v2.1* | off | Mark the data as a GS1 element string. |
+| `WithFNC1SecondPosition(indicator)` *Since v2.8* | off | Mark the data as an AIM application with FNC1 in second position. |
 
 ### Choosing an error correction level
 
@@ -95,6 +96,21 @@ code, err := qr.Encode(data, qr.WithGS1())
 ```
 
 The decoder reports these symbols with `DecodeResult.GS1` set.
+
+## AIM application indicators
+
+*Since v2.8.* Some industrial scanning systems mark their data with FNC1 in
+second position and an AIM application indicator instead of GS1.
+`WithFNC1SecondPosition` writes that indicator: a single letter or two
+digits, such as `"A"` or `"05"`:
+
+```go
+code, err := qr.Encode(data, qr.WithFNC1SecondPosition("05"))
+```
+
+As with GS1, the ASCII GS character (`\x1d`) is the field separator. The
+indicator cannot be combined with `WithGS1()`. The decoder reports these
+symbols with `DecodeResult.FNC1SecondPosition` set to the indicator.
 
 ## Data too long for one symbol
 

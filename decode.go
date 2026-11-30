@@ -21,7 +21,8 @@ type DecodedSegment struct {
 	ECI int
 	// Data is the raw payload: ASCII digits or characters for numeric and
 	// alphanumeric segments, the bytes of a byte segment, and Shift_JIS for
-	// Kanji. It is nil for ECI segments.
+	// Kanji. It is nil for ECI segments. For an FNC1-in-second-position
+	// segment it is the AIM application indicator, such as "05" or "A".
 	Data []byte
 }
 
@@ -56,6 +57,10 @@ type DecodeResult struct {
 	// GS1 reports an FNC1-in-first-position symbol: Text is a GS1 element
 	// string whose variable-length elements end with the GS character.
 	GS1 bool
+	// FNC1SecondPosition is the AIM application indicator of an
+	// FNC1-in-second-position symbol, such as "05" or "A", and "" for any
+	// other symbol. GS1 is false for these symbols. Since v2.8.
+	FNC1SecondPosition string
 
 	// ErrorsCorrected is the number of codewords that error correction
 	// repaired, over all blocks. Since v2.7.
@@ -364,7 +369,7 @@ func decodeModules(grid [][]bool, rel []float32) (*DecodeResult, error) {
 	}
 	return &DecodeResult{
 		Text: bs.text, Version: sd.Version, ECC: ECC(sd.ECC), Mask: sd.Mask, Segments: bs.segs,
-		StructuredAppend: bs.structured, GS1: bs.gs1,
+		StructuredAppend: bs.structured, GS1: bs.gs1, FNC1SecondPosition: bs.fnc1Second,
 		ErrorsCorrected: sd.Corrected, UnusedErrorCorrection: sd.UnusedEC, SoftDecision: rel != nil,
 		codewords: sd.Codewords,
 	}, nil

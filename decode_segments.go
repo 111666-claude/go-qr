@@ -33,8 +33,7 @@ const noECI = -1
 
 // Mode indicators this decoder recognizes but does not support.
 const (
-	modeFNC1Second = 0x9 // FNC1 in second position (AIM application identifier)
-	modeHanzi      = 0xD // GB/T 18284 Chinese mode
+	modeHanzi = 0xD // GB/T 18284 Chinese mode
 )
 
 // bitstream is the parsed content of a symbol's data codewords.
@@ -43,6 +42,7 @@ type bitstream struct {
 	segs       []DecodedSegment
 	structured *StructuredAppend
 	gs1        bool
+	fnc1Second string // AIM application indicator, "" for none
 }
 
 // parseBitstream walks the segment structure of the corrected data codewords
@@ -53,8 +53,9 @@ type bitstream struct {
 // ISO-8859-1 (1, 3), Shift_JIS (20) or ASCII (27, 170). Without an ECI, a
 // segment that is valid UTF-8 is read as UTF-8, and the others of the
 // symbol together as Shift_JIS or Windows-1252, whichever reads as more
-// plausible text (see decode_charset.go). In a GS1 symbol, '%' in
-// alphanumeric segments stands for the GS separator and "%%" for '%'.
+// plausible text (see decode_charset.go). In an FNC1 symbol (GS1, or an AIM
+// application in second position), '%' in alphanumeric segments stands for
+// the GS separator and "%%" for '%'.
 func parseBitstream(data []byte, ver int) (bitstream, error) {
 	r := &bitReader{data: data}
 	var out bitstream
@@ -118,9 +119,19 @@ func parseBitstream(data []byte, ver int) (bitstream, error) {
 			out.gs1 = true
 			out.segs = append(out.segs, DecodedSegment{Mode: ModeFNC1, ECI: eci})
 			continue
+		case ModeFNC1Second:
+			v, ok := r.read(8)
+			if !ok {
+				return bitstream{}, fmt.Errorf("%w: truncated FNC1 second position indicator", ErrDecodeFailed)
+			}
+			indicator, ok := fnc1SecondIndicator(v)
+			if !ok {
+				return bitstream{}, fmt.Errorf("%w: invalid FNC1 second position application indicator %d", ErrDecodeFailed, v)
+			}
+			out.fnc1Second = indicator
+			out.segs = append(out.segs, DecodedSegment{Mode: ModeFNC1Second, Data: []byte(indicator), ECI: eci})
+			continue
 		case ModeNumeric, ModeAlphanumeric, ModeByte, ModeKanji:
-		case modeFNC1Second:
-			return bitstream{}, fmt.Errorf("%w: FNC1 in second position", ErrUnsupported)
 		case modeHanzi:
 			return bitstream{}, fmt.Errorf("%w: Hanzi mode", ErrUnsupported)
 		default:
@@ -140,7 +151,7 @@ func parseBitstream(data []byte, ver int) (bitstream, error) {
 			text = append(text, seg.Data...)
 		case ModeAlphanumeric:
 			seg.Data, err = readAlphanumeric(r, count)
-			if out.gs1 {
+			if out.gs1 || out.fnc1Second != "" {
 				text = appendGS1Alphanumeric(text, seg.Data)
 			} else {
 				text = append(text, seg.Data...)

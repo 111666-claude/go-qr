@@ -22,6 +22,7 @@ const (
 	ModeFNC1             Mode = 0x5 // FNC1 in first position: GS1 data
 	ModeECI              Mode = 0x7 // extended channel interpretation designator
 	ModeKanji            Mode = 0x8 // Shift_JIS double-byte characters
+	ModeFNC1Second       Mode = 0x9 // FNC1 in second position: AIM application indicator
 )
 
 // String returns the mode name, such as "numeric".
@@ -41,6 +42,8 @@ func (m Mode) String() string {
 		return "eci"
 	case ModeKanji:
 		return "kanji"
+	case ModeFNC1Second:
+		return "fnc1 second position"
 	}
 	return fmt.Sprintf("Mode(%#x)", uint8(m))
 }
@@ -180,6 +183,44 @@ func structuredAppendSegment(index, total int, parity byte) Segment {
 // data as a GS1 element string.
 func fnc1Segment() Segment { return Segment{mode: ModeFNC1} }
 
+// fnc1SecondSegment returns the FNC1-in-second-position indicator that marks
+// the data as belonging to an AIM-recognized application. indicator is the
+// application indicator: a single letter or two digits (ISO/IEC 18004
+// §7.4.8). It must be valid; newEncodeConfig checks it before this is called.
+func fnc1SecondSegment(indicator string) Segment {
+	v, _ := fnc1SecondCodeword(indicator)
+	var bb bitbuffer.Buffer
+	bb.AppendBits(v, 8)
+	return Segment{mode: ModeFNC1Second, data: bb}
+}
+
+// fnc1SecondCodeword returns the 8-bit codeword of an FNC1-in-second-position
+// application indicator: the ASCII value of a single letter, or the value of
+// a two-digit number plus 100, and whether the indicator is valid.
+func fnc1SecondCodeword(indicator string) (int, bool) {
+	switch {
+	case len(indicator) == 1 && isLetterByte(indicator[0]):
+		return int(indicator[0]), true
+	case len(indicator) == 2 && isNumericByte(indicator[0]) && isNumericByte(indicator[1]):
+		return 100 + int(indicator[0]-'0')*10 + int(indicator[1]-'0'), true
+	}
+	return 0, false
+}
+
+// fnc1SecondIndicator decodes the 8-bit application indicator codeword of an
+// FNC1-in-second-position symbol, the reverse of fnc1SecondCodeword. The
+// codewords 100 to 199 are the numeric indicators 00 to 99, which share
+// their codewords with the letters d to z.
+func fnc1SecondIndicator(v int) (string, bool) {
+	switch {
+	case v >= 100 && v < 200:
+		return string([]byte{byte('0' + (v-100)/10), byte('0' + (v-100)%10)}), true
+	case v < 128 && isLetterByte(byte(v)):
+		return string([]byte{byte(v)}), true
+	}
+	return "", false
+}
+
 // gs1Separator is the ASCII GS character that separates variable-length GS1
 // element strings. Alphanumeric segments write it as '%' and a literal '%'
 // as "%%" (ISO/IEC 18004 §7.4.8.2); other modes carry it as is.
@@ -223,6 +264,8 @@ func isAlphanumeric(s string) bool {
 }
 
 func isNumericByte(c byte) bool { return '0' <= c && c <= '9' }
+
+func isLetterByte(c byte) bool { return 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' }
 
 func isAlphanumericByte(c byte) bool { return alphanumericValue[c] >= 0 }
 
