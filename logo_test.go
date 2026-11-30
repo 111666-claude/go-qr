@@ -3,6 +3,7 @@ package qr
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -137,5 +138,225 @@ func TestLogoWithinLimitIsReadable(t *testing.T) {
 				t.Errorf("version %d %v, ratio %.2f: %v", ver, ecc, best, err)
 			}
 		}
+	}
+}
+
+// TestLogoPositionIsDrawn checks that the offset of WithLogoPosition moves
+// the pad and the logo in Image output, and that the default stays centered.
+func TestLogoPositionIsDrawn(t *testing.T) {
+	code := mustEncode(t, "poster position", WithECC(ECCHigh))
+	const scale, qz = 4, 3
+
+	centered, err := code.Image(WithScale(scale), WithQuietZone(qz), WithLogo(makeTestLogo(8, 8, red), 0.2))
+	assertNoError(t, err)
+	moved, err := code.Image(WithScale(scale), WithQuietZone(qz),
+		WithLogo(makeTestLogo(8, 8, red), 0.2), WithLogoPosition(5, 4))
+	assertNoError(t, err)
+
+	base, _ := (&render.Logo{Ratio: 0.2}).Rects(code.Size(), &renderConfig{Scale: scale, QuietZone: qz})
+	shifted, _ := (&render.Logo{Ratio: 0.2, X: 5, Y: 4}).Rects(code.Size(), &renderConfig{Scale: scale, QuietZone: qz})
+	assertEqual(t, base.Min.X+5*scale, shifted.Min.X, "logo did not move horizontally by 5 modules")
+	assertEqual(t, base.Min.Y+4*scale, shifted.Min.Y, "logo did not move vertically by 4 modules")
+
+	// The old center shows the symbol again, and the new center shows the logo.
+	assertTrue(t, !sameColor(moved.At(centered.Bounds().Dx()/2, centered.Bounds().Dy()/2), red), "moved center is not the logo any more")
+	assertTrue(t, sameColor(moved.At(shifted.Min.X+shifted.Dx()/2, shifted.Min.Y+shifted.Dy()/2), red), "moved logo is not drawn at its new position")
+	// WithLogoPosition means nothing without WithLogo.
+	plain, err := code.Image(WithScale(scale), WithQuietZone(qz))
+	assertNoError(t, err)
+	positioned, err := code.Image(WithScale(scale), WithQuietZone(qz), WithLogoPosition(5, 4))
+	assertNoError(t, err)
+	assertTrue(t, bytes.Equal(plain.Pix, positioned.Pix), "WithLogoPosition alone changed the image")
+}
+
+// TestLogoPositionMatchesPNGAndSVG checks that Image, PNG and SVG draw the
+// pad and the logo at the same place, and that the quiet zone shifts both
+// alike.
+func TestLogoPositionMatchesPNGAndSVG(t *testing.T) {
+	code := mustEncode(t, "centred logo", WithECC(ECCHigh), WithVersionRange(5, 5))
+	assertEqual(t, 5, code.Version())
+	const scale, qz = 10, 4
+	opts := []RenderOption{WithScale(scale), WithQuietZone(qz),
+		WithLogo(makeTestLogo(8, 8, red), 0.2), WithLogoPosition(2, -1)}
+
+	box, inner := (&render.Logo{Ratio: 0.2, X: 2, Y: -1}).Rects(code.Size(), &renderConfig{Scale: scale, QuietZone: qz})
+	img, err := code.Image(opts...)
+	assertNoError(t, err)
+	assertTrue(t, sameColor(img.At(box.Min.X, box.Min.Y), color.White), "Image pad is not at the moved position")
+	assertTrue(t, sameColor(img.At(inner.Min.X, inner.Min.Y), red), "Image logo is not at the moved position")
+
+	data, err := code.PNG(opts...)
+	assertNoError(t, err)
+	pngImg, err := png.Decode(bytes.NewReader(data))
+	assertNoError(t, err)
+	assertTrue(t, sameColor(pngImg.At(box.Min.X, box.Min.Y), color.White), "PNG pad is not at the moved position")
+	assertTrue(t, sameColor(pngImg.At(inner.Min.X, inner.Min.Y), red), "PNG logo is not at the moved position")
+
+	svg, err := code.SVG(opts...)
+	assertNoError(t, err)
+	wantRect := fmt.Sprintf(`<rect x="%d" y="%d" width="%d" height="%d" fill="#FFFFFF"/>`, box.Min.X, box.Min.Y, box.Dx(), box.Dy())
+	wantImage := fmt.Sprintf(`<image x="%d" y="%d" width="%d" height="%d" href="data:image/png;base64,`, inner.Min.X, inner.Min.Y, inner.Dx(), inner.Dy())
+	assertContains(t, string(svg), wantRect)
+	assertContains(t, string(svg), wantImage)
+}
+
+// TestLogoPositionPadUsesBackground checks that the moved pad takes the
+// background color, in both PNG and SVG, as the centered one does.
+func TestLogoPositionPadUsesBackground(t *testing.T) {
+	code := mustEncode(t, "centred logo", WithECC(ECCHigh), WithVersionRange(5, 5))
+	bg := color.RGBA{R: 0x20, G: 0x40, B: 0x60, A: 0xff}
+	const scale, qz = 4, 4
+	opts := []RenderOption{WithScale(scale), WithQuietZone(qz), WithBackground(bg),
+		WithLogo(makeTestLogo(4, 4, red), 0.2), WithLogoPosition(3, 2)}
+	box, _ := (&render.Logo{Ratio: 0.2, X: 3, Y: 2}).Rects(code.Size(), &renderConfig{Scale: scale, QuietZone: qz})
+
+	data, err := code.PNG(opts...)
+	assertNoError(t, err)
+	pngImg, err := png.Decode(bytes.NewReader(data))
+	assertNoError(t, err)
+	assertTrue(t, sameColor(pngImg.At(box.Min.X, box.Min.Y), bg), "PNG pad does not use the background color")
+
+	svg, err := code.SVG(opts...)
+	assertNoError(t, err)
+	wantRect := fmt.Sprintf(`<rect x="%d" y="%d" width="%d" height="%d" fill="#204060"/>`, box.Min.X, box.Min.Y, box.Dx(), box.Dy())
+	assertContains(t, string(svg), wantRect)
+}
+
+// TestLogoPositionDefaults keeps WithLogoPosition(0, 0) and no position at
+// all equivalent to the centered logo.
+func TestLogoPositionDefaults(t *testing.T) {
+	code := mustEncode(t, "compatible", WithECC(ECCHigh))
+	none, err := code.PNG(WithLogo(makeTestLogo(4, 4, red), 0.2))
+	assertNoError(t, err)
+	zero, err := code.PNG(WithLogo(makeTestLogo(4, 4, red), 0.2), WithLogoPosition(0, 0))
+	assertNoError(t, err)
+	assertEqual(t, none, zero, "WithLogoPosition(0, 0) changed the PNG")
+	// The size and colors are untouched.
+	img, err := code.Image(WithLogo(makeTestLogo(4, 4, red), 0.2), WithLogoPosition(0, 0), WithScale(7))
+	assertNoError(t, err)
+	assertEqual(t, (code.Size()+2*defaultQuietZone)*7, img.Bounds().Dx(), "the logo position changed the image size")
+	// The position applies whichever option comes first.
+	positioned := mustEncode(t, "compatible position", WithECC(ECCHigh), WithVersionRange(10, 10))
+	before, err := positioned.PNG(WithLogoPosition(3, 2), WithLogo(makeTestLogo(4, 4, red), 0.2))
+	assertNoError(t, err)
+	after, err := positioned.PNG(WithLogo(makeTestLogo(4, 4, red), 0.2), WithLogoPosition(3, 2))
+	assertNoError(t, err)
+	assertEqual(t, after, before, "the logo position depends on the option order")
+}
+
+// TestLogoPositionCoversFunctionPattern refuses a position over a finder
+// pattern, a timing pattern, the format information and a version block, and
+// writes nothing.
+func TestLogoPositionCoversFunctionPattern(t *testing.T) {
+	code := mustEncode(t, "poster with a logo", WithECC(ECCHigh), WithVersionRange(10, 10))
+	size := code.Size()
+	box := (&render.Logo{Ratio: 0.2}).BoxModules(size)
+	base := (size - box) / 2
+	for _, tc := range []struct {
+		name   string
+		dx, dy int
+	}{
+		{"top-left finder", -base, -base},
+		{"top-right finder", size - box - base, -base},
+		{"bottom-left finder", -base, size - box - base},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, errImg := code.Image(WithLogo(makeTestLogo(4, 4, red), 0.2), WithLogoPosition(tc.dx, tc.dy))
+			_, errPNG := code.PNG(WithLogo(makeTestLogo(4, 4, red), 0.2), WithLogoPosition(tc.dx, tc.dy))
+			_, errSVG := code.SVG(WithLogo(makeTestLogo(4, 4, red), 0.2), WithLogoPosition(tc.dx, tc.dy))
+			for _, err := range []error{errImg, errPNG, errSVG} {
+				if !errors.Is(err, ErrLogoTooLarge) {
+					t.Errorf("error = %v, want ErrLogoTooLarge", err)
+				}
+			}
+		})
+	}
+}
+
+// TestLogoPositionBudget crosses error correction blocks: the logo fits at
+// the center and the same logo, moved, would use too much of one block, so
+// rendering refuses it rather than drawing half the code.
+func TestLogoPositionBudget(t *testing.T) {
+	logo := makeTestLogo(16, 16, red)
+	code := mustEncode(t, "poster", WithECC(ECCMedium), WithoutECCBoost(), WithVersionRange(19, 19))
+	box := (&render.Logo{Ratio: 0.3}).BoxModules(code.Size())
+	base := (code.Size() - box) / 2
+
+	assertNoError(t, validateLogo(&render.Logo{Img: logo, Ratio: 0.3}, code), "centered logo should fit")
+	at := &render.Logo{Img: logo, Ratio: 0.3, X: 4, Y: 3}
+	if d := logoDamage(code, base+4, base+3, box); d <= maxLogoDamage {
+		t.Fatalf("offset position uses %.0f%% of a block, want over the limit", d*100)
+	}
+	if err := validateLogo(at, code); !errors.Is(err, ErrLogoTooLarge) {
+		t.Fatalf("error = %v, want ErrLogoTooLarge", err)
+	}
+	if what := functionUnder(code, base+4, base+3, box); what != "" {
+		t.Fatalf("the test position should be over data only, covers %s", what)
+	}
+
+	var buf bytes.Buffer
+	if err := code.WritePNG(&buf, WithLogo(logo, 0.3), WithLogoPosition(4, 3)); !errors.Is(err, ErrLogoTooLarge) {
+		t.Fatalf("WritePNG error = %v, want ErrLogoTooLarge", err)
+	}
+	assertEqual(t, 0, buf.Len(), "a refused logo wrote part of a PNG")
+}
+
+// TestLogoPositionOutsideSymbol refuses a box pushed past the symbol edge.
+func TestLogoPositionOutsideSymbol(t *testing.T) {
+	code := mustEncode(t, "edge", WithECC(ECCHigh))
+	for _, off := range [][2]int{{100, 0}, {0, -100}, {-100, -100}} {
+		err := code.Verify(WithLogo(makeTestLogo(4, 4, red), 0.2), WithLogoPosition(off[0], off[1]))
+		if !errors.Is(err, ErrInvalidArgument) {
+			t.Errorf("WithLogoPosition(%d, %d): error = %v, want ErrInvalidArgument", off[0], off[1], err)
+		}
+	}
+}
+
+// TestSmallCenteredLogoIsReadable renders a small centered logo, as a poster
+// may put a mark in the middle, and decodes it.
+func TestSmallCenteredLogoIsReadable(t *testing.T) {
+	code := mustEncode(t, "https://example.com/poster", WithECC(ECCHigh))
+	opts := []RenderOption{WithLogo(makeTestLogo(4, 4, red), 0.1)}
+	if err := code.Verify(opts...); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	img, err := code.Image(append(opts, WithScale(5))...)
+	assertNoError(t, err)
+	box, inner := (&render.Logo{Ratio: 0.1}).Rects(code.Size(), &renderConfig{Scale: 5, QuietZone: defaultQuietZone})
+	assertTrue(t, sameColor(img.At(inner.Min.X, inner.Min.Y), red), "the small logo is not centered")
+	assertTrue(t, sameColor(img.At(box.Min.X, box.Min.Y), color.White), "the small logo has no pad")
+	res, err := Decode(img)
+	assertNoError(t, err)
+	assertEqual(t, "https://example.com/poster", res.Text)
+}
+
+// TestLogoOffsetIsReadable renders a logo moved slightly right and down, as
+// a poster layout may need, and decodes it back.
+func TestLogoOffsetIsReadable(t *testing.T) {
+	for _, tc := range []struct {
+		ecc    ECC
+		ver    int
+		ratio  float64
+		dx, dy int
+	}{
+		{ECCHigh, 10, 0.2, 4, 3},
+		{ECCHigh, 10, 0.2, -5, 4},
+		{ECCHigh, 15, 0.2, 6, 5},
+		{ECCHigh, 7, 0.3, 5, 4},
+		{ECCQuartile, 15, 0.2, 6, -5},
+	} {
+		name := fmt.Sprintf("%v-v%d-r%.2f-%d,%d", tc.ecc, tc.ver, tc.ratio, tc.dx, tc.dy)
+		t.Run(name, func(t *testing.T) {
+			code := mustEncode(t, "https://example.com/poster", WithECC(tc.ecc), WithoutECCBoost(), WithVersionRange(tc.ver, tc.ver))
+			opts := []RenderOption{WithLogo(makeTestLogo(8, 8, red), tc.ratio), WithLogoPosition(tc.dx, tc.dy)}
+			if err := code.Verify(opts...); err != nil {
+				t.Fatalf("Verify: %v", err)
+			}
+			img, err := code.Image(append(opts, WithScale(4))...)
+			assertNoError(t, err)
+			res, err := Decode(img)
+			assertNoError(t, err)
+			assertEqual(t, "https://example.com/poster", res.Text)
+		})
 	}
 }

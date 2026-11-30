@@ -1,6 +1,7 @@
 package qr_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -339,4 +340,41 @@ func ExampleWithoutInverted() {
 	}
 	fmt.Println(res.Text)
 	// Output: a frame of video
+}
+
+// WithLogoPosition moves the logo off the center of the symbol, as a poster
+// layout may need: four modules right and three down. The symbol is
+// unchanged; the logo is drawn elsewhere, and still reads.
+func ExampleWithLogoPosition() {
+	text := "https://example.com/poster"
+	code, _ := qr.Encode(text, qr.WithECC(qr.ECCHigh))
+	logo := image.NewUniform(color.RGBA{R: 0xc0, A: 0xff})
+	centered, err := code.PNG(qr.WithLogo(logo, 0.2))
+	if err != nil {
+		panic(err)
+	}
+	moved, err := code.PNG(qr.WithLogo(logo, 0.2), qr.WithLogoPosition(4, 3))
+	if err != nil {
+		panic(err)
+	}
+	img, err := code.Image(qr.WithScale(8), qr.WithLogo(logo, 0.2), qr.WithLogoPosition(4, 3))
+	if err != nil {
+		panic(err)
+	}
+	res, err := qr.Decode(img)
+	fmt.Println(bytes.Equal(centered, moved) == false, err == nil && res.Text == text)
+	// Output: true true
+}
+
+// A position over a finder pattern would make the symbol unreadable whatever
+// the error correction, so rendering refuses it with ErrLogoTooLarge and
+// writes nothing.
+func ExampleWithLogoPosition_refused() {
+	// A version 10 symbol is 57 modules; the 13-module box centered sits at
+	// module 22, so moving it 22 modules up and left puts it on the finder.
+	code, _ := qr.Encode("https://example.com/poster", qr.WithECC(qr.ECCHigh), qr.WithVersionRange(10, 10))
+	logo := image.NewUniform(color.RGBA{R: 0xc0, A: 0xff})
+	_, err := code.PNG(qr.WithLogo(logo, 0.2), qr.WithLogoPosition(-22, -22))
+	fmt.Println(errors.Is(err, qr.ErrLogoTooLarge))
+	// Output: true
 }

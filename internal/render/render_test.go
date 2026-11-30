@@ -103,6 +103,42 @@ func TestLogoBoxParity(t *testing.T) {
 	}
 }
 
+// TestLogoOriginModules checks that the offset moves the box by whole
+// modules in each direction, including negatives, and that the default is
+// the centered box.
+func TestLogoOriginModules(t *testing.T) {
+	for ver := 1; ver <= 40; ver++ {
+		size := 4*ver + 17
+		box := (&Logo{Ratio: 0.2}).BoxModules(size)
+		base := (size - box) / 2
+		for _, off := range [][2]int{{0, 0}, {1, 0}, {0, 1}, {-1, -1}, {5, -3}, {base, -base}} {
+			x, y := (&Logo{Ratio: 0.2, X: off[0], Y: off[1]}).OriginModules(size)
+			if wantX, wantY := base+off[0], base+off[1]; x != wantX || y != wantY {
+				t.Fatalf("version %d offset %v: origin (%d, %d), want (%d, %d)", ver, off, x, y, wantX, wantY)
+			}
+		}
+	}
+}
+
+// TestLogoRectsFollowScaleAndQuietZone checks that the offset is the same in
+// modules at any scale and quiet zone: both shift the box as a whole.
+func TestLogoRectsFollowScaleAndQuietZone(t *testing.T) {
+	const size = 57 // version 10
+	box := (&Logo{Ratio: 0.2}).BoxModules(size)
+	centered, _ := (&Logo{Ratio: 0.2}).Rects(size, &Config{Scale: 10, QuietZone: 4})
+	moved, _ := (&Logo{Ratio: 0.2, X: 3, Y: -2}).Rects(size, &Config{Scale: 10, QuietZone: 4})
+	if moved.Min.X != centered.Min.X+30 || moved.Min.Y != centered.Min.Y-20 ||
+		moved.Dx() != centered.Dx() || moved.Dy() != centered.Dy() {
+		t.Fatalf("box moved to %v from %v, want +30, -20 with the same side", moved, centered)
+	}
+	coarse, _ := (&Logo{Ratio: 0.2, X: 3, Y: -2}).Rects(size, &Config{Scale: 3, QuietZone: 0})
+	coarseX, coarseY := coarse.Min.X/3, coarse.Min.Y/3
+	movedX, movedY := moved.Min.X/10-4, moved.Min.Y/10-4 // exclude the quiet zone
+	if coarseX != movedX || coarseY != movedY || coarse.Dx() != 3*box {
+		t.Fatalf("offset depends on scale or quiet zone: %v at scale 3, %v at scale 10", coarse, moved)
+	}
+}
+
 // randomSymbol returns a symbol of n modules with random modules.
 func randomSymbol(n int, seed int64) *Symbol {
 	rng := rand.New(rand.NewSource(seed))

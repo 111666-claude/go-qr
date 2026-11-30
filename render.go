@@ -88,12 +88,20 @@ func WithSVGXMLHeader() RenderOption {
 	return func(c *renderConfig) { c.XMLHeader = true }
 }
 
-// checkLogo reports whether the logo of c, if any, fits the error
-// correction budget of code.
+// applyLogoPosition copies the offset of WithLogoPosition into the logo.
+func applyLogoPosition(c *renderConfig) {
+	if c.Logo != nil {
+		c.Logo.X, c.Logo.Y = c.LogoX, c.LogoY
+	}
+}
+
+// checkLogo reports whether the logo of c, if any, fits the function
+// patterns and the error correction budget of code at its position.
 func checkLogo(c *renderConfig, code *Code) error {
 	if c.Logo == nil {
 		return nil
 	}
+	applyLogoPosition(c)
 	return validateLogo(c.Logo, code)
 }
 
@@ -192,13 +200,11 @@ func (c *Code) WritePNG(w io.Writer, opts ...RenderOption) error {
 		return err
 	}
 	sym := c.symbol()
-	if cfg.Logo != nil {
-		if _, err := cfg.RasterSide(&sym); err != nil {
-			return err
-		}
-		if err := checkLogo(&cfg, c); err != nil {
-			return err
-		}
+	if _, err := cfg.RasterSide(&sym); err != nil {
+		return err
+	}
+	if err := checkLogo(&cfg, c); err != nil {
+		return err
 	}
 	return render.WritePNG(w, &sym, &cfg)
 }

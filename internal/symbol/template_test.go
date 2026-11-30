@@ -69,3 +69,24 @@ func TestCorrectableErrors(t *testing.T) {
 		}
 	}
 }
+
+// TestFunctionAtMatchesBuilder checks the cached function map against a
+// freshly drawn Builder for every version, and that it agrees with the
+// module carrying no data bit.
+func TestFunctionAtMatchesBuilder(t *testing.T) {
+	for ver := MinVersion; ver <= MaxVersion; ver++ {
+		b := NewBuilder(ver, Low)
+		b.DrawFunctionPatterns()
+		bitAt := BitAt(ver)
+		for y := 0; y < b.Size; y++ {
+			for x := 0; x < b.Size; x++ {
+				if got, want := FunctionAt(ver, x, y), b.IsFunction[y][x]; got != want {
+					t.Fatalf("version %d (%d, %d): FunctionAt %v, builder %v", ver, x, y, got, want)
+				}
+				if FunctionAt(ver, x, y) && bitAt[y][x] >= 0 {
+					t.Fatalf("version %d (%d, %d): a function module carries data bit %d", ver, x, y, bitAt[y][x])
+				}
+			}
+		}
+	}
+}

@@ -24,11 +24,21 @@ func (l *Logo) BoxModules(qrSize int) int {
 	return max(logo, 1) + 2 // one module of padding on each side
 }
 
+// OriginModules returns the module coordinates of the logo box's top-left
+// corner on a symbol of the given size: the centered box, shifted by X and Y
+// modules. A caller that draws must keep the box inside the symbol.
+func (l *Logo) OriginModules(qrSize int) (x, y int) {
+	b := l.BoxModules(qrSize)
+	return (qrSize-b)/2 + l.X, (qrSize-b)/2 + l.Y
+}
+
 // Rects returns the padded box and the inner logo area in output units.
 func (l *Logo) Rects(qrSize int, c *Config) (box, inner image.Rectangle) {
 	b := l.BoxModules(qrSize)
-	min := (c.QuietZone + (qrSize-b)/2) * c.Scale
-	box = image.Rect(min, min, min+b*c.Scale, min+b*c.Scale)
+	x, y := l.OriginModules(qrSize)
+	minX := (c.QuietZone + x) * c.Scale
+	minY := (c.QuietZone + y) * c.Scale
+	box = image.Rect(minX, minY, minX+b*c.Scale, minY+b*c.Scale)
 	return box, box.Inset(c.Scale)
 }
 

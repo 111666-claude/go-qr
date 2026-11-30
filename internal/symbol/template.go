@@ -23,6 +23,11 @@ type qrTemplate struct {
 	// functionRows has the function patterns packed by row, with the format
 	// bits of mask 0 at level L; the other modules are light.
 	functionRows []moduleLine
+
+	// function is the function-pattern map: function[y][x] is true where a
+	// function pattern lies. It is the throwaway Builder's IsFunction and is
+	// never written after the template is built.
+	function [][]bool
 }
 
 // templateCache maps version -> *qrTemplate. Templates are immutable once built,
@@ -55,6 +60,7 @@ func getTemplate(version int) *qrTemplate {
 	}
 
 	t.bitAt = bitMap(b)
+	t.function = b.IsFunction
 	t.functionRows = make([]moduleLine, size)
 	for y := 0; y < size; y++ {
 		for x := 0; x < size; x++ {
@@ -110,6 +116,10 @@ func bitMap(b *Builder) [][]int16 {
 // remainder bits; the bit belongs to raw codeword BitAt(version)[y][x]/8. The
 // map is shared and must not be modified.
 func BitAt(version int) [][]int16 { return getTemplate(version).bitAt }
+
+// FunctionAt reports whether module (x, y) of a symbol of version belongs to
+// a function pattern. The map is shared and must not be modified.
+func FunctionAt(version int, x, y int) bool { return getTemplate(version).function[y][x] }
 
 // HasTemplate reports whether the template of version has been built, for
 // tests that check which versions an operation builds.

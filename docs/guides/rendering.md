@@ -41,6 +41,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 | `WithForeground(c)` | black | Color of dark modules. |
 | `WithBackground(c)` | white | Color of light modules and the quiet zone. A fully transparent color omits the SVG background. |
 | `WithLogo(img, ratio)` | none | A centered logo; see [Logos](#logos). |
+| `WithLogoPosition(dx, dy)` *Since v2.8* | (0, 0) | Moves the logo off center, in modules; see [Logos](#logos). |
 | `WithSVGXMLHeader()` | off | Adds the XML declaration and DOCTYPE to SVG output. |
 
 Shapes, finder colors and gradients are covered in [Styling](styling.md).
@@ -79,6 +80,39 @@ In practice:
   level H.
 - At lower levels only small logos fit, and at level L hardly any.
 - Prefer simple, high-contrast logos with some transparent margin.
+
+### Moving the logo
+
+*Since v2.8.* `WithLogoPosition(dx, dy)` shifts the logo, pad included, from
+the center by whole modules: positive `dx` moves it right, positive `dy`
+down. The default, `(0, 0)`, is the centered logo, and the option means
+nothing without `WithLogo`:
+
+```go
+png, err := code.PNG(qr.WithLogo(logo, 0.2), qr.WithLogoPosition(4, 3))
+```
+
+The image size, the quiet zone and the logo's side and colors do not
+change; PNG, SVG and `Image` output draw the same box, and at any
+`WithScale` the box covers the same modules. The check against the error
+correction budget uses the box as moved, as does the check for the function
+patterns:
+
+- A box over a finder, timing or version pattern fails with
+  `ErrLogoTooLarge`: readers locate and read those patterns, and no amount
+  of error correction restores them.
+- A box over both copies of the format information fails too. Covering one
+  copy is allowed while the other stays clear, since each copy is a
+  BCH(15,5) code that repairs three bits.
+- A move that puts the box over more codewords of one error correction
+  block than the center did can fail where the centered logo passed, and
+  the other way round: a box that moves off a dense block may fit where it
+  did not.
+- A box pushed past the edge of the symbol fails with `ErrInvalidArgument`.
+
+A refused rendering writes nothing and leaves no partial file, so a caller
+that writes to a buffer or a temporary file gets no broken output. `Verify`
+checks a moved logo as it does a centered one.
 
 ## Checking readability
 

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `WithLogoPosition(dx, dy)` moves the logo of `WithLogo` off the center of
+  the symbol, in whole modules, for layouts that put a small mark slightly
+  right of or below the middle. The default, `(0, 0)`, is the centered logo,
+  and the side, colors and quiet zone do not change; PNG, SVG and `Image`
+  output draw the same box. The check against the error correction budget
+  and the new check for the function patterns use the box where it is
+  drawn: a position over a finder, timing or version pattern or over both
+  copies of the format information fails with `ErrLogoTooLarge`, and one
+  that leaves the symbol fails with `ErrInvalidArgument`; nothing is
+  written, so a refused position leaves no partial image. Centered logos
+  that rendered before still render, with the same file. The rendering
+  guide has a section on moving the logo.
+
 ### Performance
 
 - The levels of the image pyramid that `Decode` and `DecodeAll` search

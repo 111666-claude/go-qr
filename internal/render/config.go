@@ -14,7 +14,12 @@ type Config struct {
 	QuietZone int
 	FG, BG    color.Color
 	Logo      *Logo
-	XMLHeader bool
+	// LogoX and LogoY hold the offset given by package qr's
+	// WithLogoPosition, in modules; package qr copies them into Logo.X and
+	// Logo.Y before checking and drawing it. Callers that build a Logo
+	// directly set its X and Y instead.
+	LogoX, LogoY int
+	XMLHeader    bool
 
 	ModuleShape ModuleShape
 	FinderShape FinderShape

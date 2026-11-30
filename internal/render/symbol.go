@@ -40,8 +40,12 @@ const (
 	FinderCircle
 )
 
-// Logo is an image drawn over the center of the symbol, ratio of its side.
+// Logo is an image drawn over the symbol, ratio of its side. It is centered
+// unless X or Y moves it.
 type Logo struct {
 	Img   image.Image
 	Ratio float64
+	// X and Y shift the padded box from the center of the symbol, in
+	// modules: positive X moves it right, positive Y down.
+	X, Y int
 }

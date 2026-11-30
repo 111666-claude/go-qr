@@ -211,7 +211,10 @@ and each error correction block can repair only its own codewords. The
 library maps every module to its codeword (cached per version), counts the
 codewords under the logo in each block, and allows at most 75% of any
 block's capacity. The earlier area-based rule accepted logos that could not
-be decoded at all.
+be decoded at all. The same box, at the position `WithLogoPosition` gives it
+or centered, is also checked against the function patterns: a finder,
+timing or version pattern under it fails outright, and so does both copies
+of the format information, which only one copy's BCH code can repair.
 
 **Contrast checks in `Verify`.** This library's decoder reads codes that
 many phone cameras do not, such as very low contrast. `Verify` therefore
